@@ -149,6 +149,10 @@ img {
 }
 
 .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
   background: var(--accent);
   color: #fff;
   font-weight: 600;
@@ -1096,9 +1100,22 @@ img {
   margin-top: 3px;
 }
 
-.thread-loading {
+.search-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 4px 2px 12px;
   font-size: 13px;
   color: var(--muted);
+}
+
+.thread-loading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 20px;
 }
 
 .history-list {

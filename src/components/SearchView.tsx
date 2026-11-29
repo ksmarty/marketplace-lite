@@ -4,6 +4,7 @@ import { useBackClose, useDebounced, useSearchHistory, type Prefs, type Viewed }
 import CitySheet from "./CitySheet";
 import ListingCard from "./ListingCard";
 import OptionSheet from "./OptionSheet";
+import { useBrowserNote } from "../useBrowserNote";
 
 const RADII = [0, 5, 10, 25, 50, 100];
 const AGES = [0, 1, 3, 7, 30];
@@ -53,6 +54,7 @@ export default function SearchView({
   const [page, setPage] = useState(0);
   const [next, setNext] = useState(false);
   const [loading, setLoading] = useState(true);
+  const searchNote = useBrowserNote(loading);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cityOpen, setCityOpen] = useState(false);
@@ -311,6 +313,13 @@ export default function SearchView({
               {loadingMore ? "+" : ""} listings
             </span>
             {hiddenCount > 0 ? <span>{hiddenCount} hidden</span> : null}
+          </div>
+        ) : null}
+
+        {loading && searchNote ? (
+          <div className="search-note">
+            <span className="spinner" />
+            {searchNote}
           </div>
         ) : null}
 

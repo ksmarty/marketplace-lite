@@ -162,6 +162,12 @@ export const api = {
       cookie,
     );
   },
+  /** Cheap, local: tells the UI whether the app's browser is already running. */
+  browserHealth() {
+    return request<{ ok: boolean; warm: boolean; starting: boolean; idleMs: number }>(
+      "/api/browser",
+    );
+  },
   loginImport(cookie: string) {
     return request<{ ok: boolean; userId: string | null; city: string | null; cookie: string }>(
       "/api/auth/import",

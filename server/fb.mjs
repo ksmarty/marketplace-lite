@@ -8,6 +8,7 @@ import {
   toCard,
   toDetail,
 } from "./parse.mjs";
+import { browserDoc } from "./browser.mjs";
 import {
   cityCoords,
   cityIdFor,
@@ -81,9 +82,51 @@ function markBlocked() {
   blockedUntil = Date.now() + COOLDOWN_MS;
 }
 
-export async function getDoc(url, cookie) {
-  const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.html;
+// The fetch path is a hundredth of the cost of a browser, so it goes first.
+// When Facebook answers it with a checkpoint, the same URL is retried in the
+// shared browser: a real renderer with a real TLS fingerprint is a different
+// client to their detection, and it is the only thing that can get past a
+// challenge that is not on the account itself. Reading through the browser then
+// sticks for a while, so the app does not pay a pointless 302 every search.
+const BROWSER_READS = process.env.BROWSER_READS !== "0";
+const BROWSER_GAP_MS = 2000;
+let browserFirstUntil = 0;
+let browserChain = Promise.resolve();
+let browserLastAt = 0;
+
+async function browserSlot() {
+  const run = browserChain.then(async () => {
+    const wait = browserLastAt + BROWSER_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    browserLastAt = Date.now();
+  });
+  browserChain = run.catch(() => {});
+  await run;
+}
+
+async function browserDocFor(url, cookie) {
+  await browserSlot();
+  const doc = await browserDoc(url, { cookie });
+  if (doc.url.includes("/checkpoint/")) {
+    markBlocked();
+    throw blockedError(COOLDOWN_MS);
+  }
+  if (!doc.html.includes("__isMarketplaceListingRenderable") && !doc.html.includes("redacted_description")) {
+    if (/login_form|royal_login_form/.test(doc.html)) {
+      const err = new Error("Your Facebook session expired — sign in again.");
+      err.code = "session";
+      err.status = 401;
+      throw err;
+    }
+    if (/XCheckpointFBScrapingWarningController|"s":"\/checkpoint\//.test(doc.html)) {
+      markBlocked();
+      throw blockedError(COOLDOWN_MS);
+    }
+  }
+  return doc.html;
+}
+
+async function httpDoc(url, cookie) {
   await slot();
   const res = await fetch(url, { headers: headers(cookie), redirect: "follow" });
   if (!res.ok) {
@@ -111,6 +154,42 @@ export async function getDoc(url, cookie) {
       throw blockedError(COOLDOWN_MS);
     }
   }
+  return html;
+}
+
+export async function getDoc(url, cookie) {
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.html;
+
+  // While the check is standing, both transports have just been refused, so
+  // answering from the cooldown is both instant and polite: nothing is sent to
+  // Facebook until it has had time to clear.
+  if (Date.now() < blockedUntil) throw blockedError(blockedUntil - Date.now());
+
+  const preferBrowser = BROWSER_READS && Date.now() < browserFirstUntil;
+  let html;
+  if (preferBrowser) {
+    try {
+      html = await browserDocFor(url, cookie);
+    } catch (err) {
+      // A missing or broken browser must not take the fetch path down with it.
+      if (err?.code === "blocked" || err?.code === "session") throw err;
+      html = await httpDoc(url, cookie);
+      browserFirstUntil = 0;
+    }
+  } else {
+    try {
+      html = await httpDoc(url, cookie);
+    } catch (err) {
+      if (!BROWSER_READS || err?.code !== "blocked") throw err;
+      html = await browserDocFor(url, cookie);
+      // The browser got through, so the fetch path was the thing being
+      // challenged. Drop the cooldown and keep reading with the browser.
+      blockedUntil = 0;
+      browserFirstUntil = Date.now() + CACHE_MS;
+    }
+  }
+
   cache.set(url, { at: Date.now(), html });
   if (cache.size > 60) cache.delete(cache.keys().next().value);
   return html;

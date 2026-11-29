@@ -4,9 +4,7 @@
 // Messenger composer docks, type, press Enter, then confirm the text is in the
 // thread. Only reachable when the user turns on "Send from the app".
 
-import chromiumPkg from "playwright-core";
-
-const { chromium } = chromiumPkg;
+import { getBrowser, keepWarm } from "./browser.mjs";
 
 const DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
@@ -41,37 +39,6 @@ function cookiesFor(cookie) {
     httpOnly: false,
     sameSite: "None",
   }));
-}
-
-const CHROMIUM =
-  process.env.CHROMIUM_PATH ||
-  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-  "/usr/bin/chromium";
-
-// A dedicated browser per job: a shared instance can sit throttled in the
-// background and then Facebook never hydrates the panel we need.
-async function launchBrowser() {
-  return chromium
-    .launch({
-      executablePath: CHROMIUM,
-      args: [
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        "--disable-blink-features=AutomationControlled",
-      ],
-    })
-    .catch((err) => {
-      const raw = String(err?.message || err);
-      const wrapped = new Error(
-        /Target page, context or browser has been closed|browserType\.launch|ENOENT|EACCES/.test(raw)
-          ? "The headless browser could not start on this server. Check the container's HOME directory is writable."
-          : raw,
-      );
-      wrapped.status = 503;
-      wrapped.cause = raw;
-      throw wrapped;
-    });
 }
 
 function itemUrl(id) {
@@ -138,7 +105,8 @@ export async function sendMessage({ cookie, sellerId, listingId, text }) {
     throw err;
   }
 
-  const b = await launchBrowser();
+  const b = await getBrowser();
+  keepWarm();
   const context = await b.newContext({
     userAgent: DESKTOP_UA,
     viewport: { width: 1280, height: 900 },
@@ -223,7 +191,8 @@ export async function readThread({ cookie, listingId, sellerId }) {
   const hit = threadCache.get(key);
   if (hit && Date.now() - hit.at < THREAD_TTL) return hit.payload;
 
-  const b = await launchBrowser();
+  const b = await getBrowser();
+  keepWarm();
   const context = await b.newContext({
     userAgent: DESKTOP_UA,
     viewport: { width: 1280, height: 900 },

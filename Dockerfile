@@ -15,8 +15,10 @@ ENV NODE_ENV=production \
     CHROMIUM_PATH=/usr/bin/chromium \
     HOME=/home/app
 
-# Chromium is only used for the email/password sign-in (Facebook needs a real
-# browser for 2FA). Importing cookies by hand works without it.
+# One Chromium, one service. It is used for the email/password sign-in (Facebook
+# needs a real browser for 2FA), for reading a Messenger thread, and as the
+# fallback used to read Marketplace pages when a plain fetch is challenged.
+# scripts/browser-smoke.mjs proves it starts as the runtime user at build time.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
@@ -34,7 +36,7 @@ RUN useradd -u 10001 -d /home/app --create-home app && chown -R app:app /app /ho
 # does not exist it dies at launch with "Target page, context or browser has
 # been closed", which looks like a Playwright bug but is a missing home dir.
 # Prove the browser starts as the runtime user at build time, not at sign-in.
-RUN su app -s /bin/sh -c 'HOME=/home/app /usr/bin/chromium --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --dump-dom about:blank > /dev/null'
+RUN su app -s /bin/sh -c 'HOME=/home/app node scripts/browser-smoke.mjs'
 
 USER app
 

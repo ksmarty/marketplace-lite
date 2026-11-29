@@ -2,9 +2,7 @@
 // user can sign in with email + password + 2FA exactly like the real site, and
 // we hand back the resulting session cookies. No credentials are stored.
 
-import chromiumPkg from "playwright-core";
-
-const { chromium } = chromiumPkg;
+import { getBrowser } from "./browser.mjs";
 
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
@@ -25,47 +23,6 @@ export const COOKIE_NAMES = [
 ];
 
 const states = new Map(); // id -> { browser, context, page, timer }
-
-function chromiumPath() {
-  return (
-    process.env.CHROMIUM_PATH ||
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-    "/usr/bin/chromium"
-  );
-}
-
-let browserPromise = null;
-export async function browser() {
-  if (!browserPromise) {
-    browserPromise = chromium
-      .launch({
-        executablePath: chromiumPath(),
-        args: [
-          "--no-sandbox",
-          "--disable-dev-shm-usage",
-          "--disable-gpu",
-          "--disable-blink-features=AutomationControlled",
-        ],
-      })
-      .catch((err) => {
-        browserPromise = null;
-        const raw = String(err?.message || err);
-        // The most common container failure is a HOME directory that does not
-        // exist (or /dev/shm being too small), which chromium reports as a bare
-        // "browser has been closed". Say what is actually wrong.
-        const friendly = /Target page, context or browser has been closed|browserType\.launch|ENOENT|EACCES/.test(
-          raw,
-        )
-          ? "The headless browser could not start on this server (this is a container problem, not your password). Use “Use session cookies instead” to sign in, or run the container with HOME set to a writable directory."
-          : raw;
-        const wrapped = new Error(friendly);
-        wrapped.status = 503;
-        wrapped.cause = raw;
-        throw wrapped;
-      });
-  }
-  return browserPromise;
-}
 
 function stateId() {
   return (
@@ -173,7 +130,7 @@ async function finish(id, page) {
 export async function startLogin(email, password) {
   if (!email || !password) throw new Error("email and password required");
   const id = stateId();
-  const instance = await browser();
+  const instance = await getBrowser();
   const context = await instance.newContext({
     userAgent: IPHONE_UA,
     viewport: { width: 390, height: 844 },

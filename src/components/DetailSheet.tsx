@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, imageUrl, type Card, type Detail, type Thread } from "../api";
 import { longAge } from "../time";
 import PhotoViewer from "./PhotoViewer";
+import { useBrowserNote } from "../useBrowserNote";
 
 function ratingStars(average: number) {
   const rounded = Math.round(average);
@@ -68,6 +69,7 @@ export default function DetailSheet({
   const [sendError, setSendError] = useState<string | null>(null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [threadState, setThreadState] = useState<"idle" | "loading" | "done">("idle");
+  const browserNote = useBrowserNote(threadState === "loading");
   const gallery = useRef<HTMLDivElement | null>(null);
   const sellerId = detail?.seller?.id || card.sellerId || "";
   const touch = useRef<{ x: number; y: number; fromGallery: boolean } | null>(null);
@@ -304,7 +306,10 @@ export default function DetailSheet({
             <section className="thread">
               <div className="section-title">Conversation</div>
               {threadState === "loading" ? (
-                <div className="thread-loading">Loading messages…</div>
+                <div className="thread-loading">
+                  <span className="spinner" />
+                  {browserNote || "Loading messages…"}
+                </div>
               ) : thread?.messages?.length ? (
                 thread.messages.map((m, i) => (
                   <div key={i} className={`bubble${m.mine ? " mine" : ""}`}>

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { submitCode, startLogin, shutdown } from "./auth.mjs";
 import { citySuggestions, fetchImage, item, search, sessionInfo } from "./fb.mjs";
 import { readThread, sendMessage } from "./messenger.mjs";
+import { browserState } from "./browser.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -62,6 +63,12 @@ function fail(res, err) {
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "marketplace-lite", time: Date.now() });
+});
+
+// Cheap and offline: the client uses this to tell a cold browser start (~2 s,
+// longer on a small box) apart from an ordinary wait.
+app.get("/api/browser", (_req, res) => {
+  res.json({ ok: true, ...browserState() });
 });
 
 app.post("/api/auth/start", async (req, res) => {

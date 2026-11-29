@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type Session } from "../api";
+import { useBrowserNote } from "../useBrowserNote";
 
 const CREDS_KEY = "ml.creds";
 const SALT = "market-lite/creds/v1";
@@ -52,6 +53,7 @@ export default function Login({ onSession }: Props) {
   const [loginId, setLoginId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const browserNote = useBrowserNote(busy);
 
   async function submitCreds(e: React.FormEvent) {
     e.preventDefault();
@@ -210,7 +212,8 @@ export default function Login({ onSession }: Props) {
             <span>Remember password</span>
           </label>
           <button className="primary" disabled={busy || !email || !password}>
-            {busy ? "Signing in…" : "Sign in"}
+            {busy ? <span className="spinner light" /> : null}
+            {busy ? browserNote || "Signing in…" : "Sign in"}
           </button>
           <button type="button" className="ghost" onClick={() => setMode("cookie")}>
             Use session cookies instead

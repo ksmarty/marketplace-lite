@@ -76,9 +76,19 @@ docker compose up -d --build market
 ```
 
 The image bundles Chromium, so email/password sign-in works inside the
-container too. Chromium needs a writable `HOME` (the image sets it to
-`/home/app`) and a reasonable `/dev/shm` — the compose file gives it 1 GB via
-`shm_size`; if the browser cannot start, sign-in falls back to cookie import.
+container too, and there is still only one service. Chromium needs a writable
+`HOME` (the image sets it to `/home/app`) and a reasonable `/dev/shm` — the
+compose file gives it 1 GB via `shm_size`; if the browser cannot start, sign-in
+falls back to cookie import.
+
+One browser, on demand: the container runs a single headless Chromium, started
+the first time something needs it (sign-in, reading a Messenger thread, or a
+page read as a fallback) and shut down again after `BROWSER_IDLE_MS`
+milliseconds of no work — five minutes by default. So an idle install holds no
+browser memory; the next action pays roughly two seconds and the UI says
+"Starting the browser…" while it does. `BROWSER_IDLE_MS=0` keeps it up for the
+life of the process, and `BROWSER_READS=0` stops it being used for page reads
+(sign-in and threads still use it).
 To install it on the iPhone, iOS needs an `https://` origin:
 either set `MARKET_HOST` to a domain that points at the box and add the bundled
 Caddy service (`MARKET_HOST=m.example.com docker compose up -d`), or skip the
@@ -182,8 +192,16 @@ Notes and limits, all measured:
   a storefront location. Unknown cities are left out of a radius rather than
   silently passing the filter.
 - An item page is ~2.6 MB and takes about a second; responses are cached in
-  memory for three minutes. Reading a Messenger thread drives a real browser,
-  so it takes ~10 s the first time and is cached for a minute after that.
+  memory for ten minutes. Reading a Messenger thread drives the browser, so it
+  takes ~10 s the first time (the app shows "Starting the browser…" while the
+  shared Chromium comes up) and is cached for a minute after that.
+- One request at a time, at least 2.5 s apart, because every request is
+  something Facebook's scraper detection can count. If it does start asking for
+  a security check, the app pauses for twenty minutes and shows a countdown
+  instead of hammering the endpoint.
+- If Facebook answers with the security-check wall anyway, the app retries that
+  read once through the real browser, which presents a normal TLS/HTTP-2
+  fingerprint instead of `fetch()`'s.
 
 ## API
 
@@ -193,6 +211,7 @@ on *Send from app*. Pass the session as `x-fb-cookie` (or `?cookie=`).
 | endpoint                     | purpose                                  |
 | ---------------------------- | ---------------------------------------- |
 | `GET /api/health`            | liveness                                  |
+| `GET /api/browser`           | is the shared browser up? (UI "starting…") |
 | `GET /api/search?q=&city=&sort=&radius=&age=&page=` | listings for a city |
 | `GET /api/item/:id`          | photos, description, seller, map for one listing |
 | `GET /api/thread?listingId=&sellerId=` | the Messenger conversation, if any |
