@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Area, type Card } from "../api";
-import { useDebounced, useSearchHistory, type Prefs, type Viewed } from "../store";
+import { api, isSessionError, type Area, type Card } from "../api";
+import { useBackClose, useDebounced, useSearchHistory, type Prefs, type Viewed } from "../store";
 import CitySheet from "./CitySheet";
 import ListingCard from "./ListingCard";
+import OptionSheet from "./OptionSheet";
 
 const RADII = [0, 5, 10, 25, 50, 100];
 const AGES = [0, 1, 3, 7, 30];
@@ -30,6 +31,7 @@ export default function SearchView({
   onPin,
   onCardsChange,
   onOpenSettings,
+  onSignIn,
 }: {
   cookie: string;
   prefs: Prefs;
@@ -42,6 +44,7 @@ export default function SearchView({
   onPin: (card: Card) => void;
   onCardsChange: (cards: Card[]) => void;
   onOpenSettings: () => void;
+  onSignIn: () => void;
 }) {
   const [text, setText] = useState(prefs.query);
   const debounced = useDebounced(text, 350);
@@ -53,7 +56,9 @@ export default function SearchView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cityOpen, setCityOpen] = useState(false);
+  const [picker, setPicker] = useState<"distance" | "time" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [sessionDead, setSessionDead] = useState(false);
   const { history, remember } = useSearchHistory();
   const token = useRef(0);
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -82,12 +87,16 @@ export default function SearchView({
         setArea(result.area);
         setPage(0);
         setNext(result.next);
+        setSessionDead(false);
       })
       .catch((err: unknown) => {
         if (id !== token.current) return;
         setItems([]);
         setNext(false);
-        setError(err instanceof Error ? err.message : "Search failed.");
+        // An expired cookie used to show "Nothing here", which reads as "no
+        // listings" instead of "sign in again".
+        setSessionDead(isSessionError(err));
+        setError(isSessionError(err) ? null : err instanceof Error ? err.message : "Search failed.");
       })
       .finally(() => {
         if (id === token.current) setLoading(false);
@@ -161,11 +170,14 @@ export default function SearchView({
     onCardsChange(items);
   }, [items, onCardsChange]);
 
+  useBackClose(cityOpen || picker !== null, () => {
+    setCityOpen(false);
+    setPicker(null);
+  });
+
   const visible = items.filter((item) => !(item.id in hidden));
   const hiddenCount = items.length - visible.length;
   const city = area?.city || prefs.city || "Area";
-  const radiusIndex = Math.max(0, RADII.indexOf(prefs.radius));
-  const ageIndex = Math.max(0, AGES.indexOf(prefs.ageDays));
 
   return (
     <div className="search-view">
@@ -207,15 +219,17 @@ export default function SearchView({
           </button>
           <button
             className={`chip${prefs.radius ? " on" : ""}`}
-            onClick={() => setPrefs({ radius: RADII[(radiusIndex + 1) % RADII.length] })}
+            onClick={() => setPicker("distance")}
           >
             {radiusLabel(prefs.radius)}
+            <span className="caret" />
           </button>
           <button
             className={`chip${prefs.ageDays ? " on" : ""}`}
-            onClick={() => setPrefs({ ageDays: AGES[(ageIndex + 1) % AGES.length] })}
+            onClick={() => setPicker("time")}
           >
             {ageLabel(prefs.ageDays)}
+            <span className="caret" />
           </button>
           {debounced ? (
             <button
@@ -229,11 +243,11 @@ export default function SearchView({
         </div>
 
         {historyOpen && history.length ? (
-          <div className="history">
+          <div className="history-list">
             {history.map((term) => (
               <button
                 key={term}
-                className="chip"
+                className="opt-row"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   setText(term);
@@ -241,7 +255,8 @@ export default function SearchView({
                   setHistoryOpen(false);
                 }}
               >
-                {term}
+                <span className="opt-label">{term}</span>
+                <span className="opt-hint">recent</span>
               </button>
             ))}
           </div>
@@ -249,7 +264,16 @@ export default function SearchView({
       </header>
 
       <main className="results">
-        {error ? (
+        {sessionDead ? (
+          <div className="notice">
+            <p>Facebook signed this session out. Sign in again to keep browsing.</p>
+            <button className="primary small" onClick={onSignIn}>
+              Sign in
+            </button>
+          </div>
+        ) : null}
+
+        {error && !sessionDead ? (
           <div className="notice">
             <p>{error}</p>
             <button className="ghost small" onClick={() => setPrefs({ city: prefs.city })}>
@@ -258,7 +282,7 @@ export default function SearchView({
           </div>
         ) : null}
 
-        {!error ? (
+        {!error && !sessionDead ? (
           <div className="result-meta">
             <span>
               {visible.length}
@@ -294,13 +318,33 @@ export default function SearchView({
               ))}
         </div>
 
-        {!loading && !error && visible.length === 0 ? (
+        {!loading && !error && !sessionDead && visible.length === 0 ? (
           <div className="notice">Nothing here. Try a broader search or a bigger area.</div>
         ) : null}
 
         <div ref={sentinel} className="sentinel" />
         {loadingMore ? <div className="loading-more">Loading more…</div> : null}
       </main>
+
+      {picker === "distance" ? (
+        <OptionSheet
+          title="Distance"
+          options={RADII.map((km) => ({ value: km, label: radiusLabel(km) }))}
+          value={prefs.radius}
+          onClose={() => setPicker(null)}
+          onPick={(radius) => setPrefs({ radius })}
+        />
+      ) : null}
+
+      {picker === "time" ? (
+        <OptionSheet
+          title="Posted"
+          options={AGES.map((days) => ({ value: days, label: ageLabel(days) }))}
+          value={prefs.ageDays}
+          onClose={() => setPicker(null)}
+          onPick={(ageDays) => setPrefs({ ageDays })}
+        />
+      ) : null}
 
       {cityOpen ? (
         <CitySheet

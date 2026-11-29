@@ -99,20 +99,29 @@ export default function CitySheet({
             Go
           </button>
         </form>
-        <div className="city-suggestions">
+        <div className="opt-list">
           {suggestions.map((city) => (
             <button
               key={city}
-              className={`chip${city.toLowerCase() === current.toLowerCase() ? " on" : ""}`}
+              className={`opt-row${city.toLowerCase() === current.toLowerCase() ? " on" : ""}`}
               onClick={() => apply(city)}
             >
-              {city}
+              <span className="opt-label">{city}</span>
+              <span className="tick" aria-hidden="true">
+                ✓
+              </span>
             </button>
           ))}
+          {draft.trim() && !suggestions.some((c) => c.toLowerCase() === draft.trim().toLowerCase()) ? (
+            <button className="opt-row" onClick={() => apply(draft)}>
+              <span className="opt-label">Search “{draft.trim()}”</span>
+              <span className="opt-hint">as typed</span>
+            </button>
+          ) : null}
         </div>
         <p className="fineprint">
-          Facebook resolves the slug itself. If a town is unknown it falls back to your account's
-          home city — the chip always shows the city that was actually searched.
+          If Facebook does not know a town it falls back to your account's home city, so the area
+          chip always shows the city that was really searched.
         </p>
       </div>
     </div>

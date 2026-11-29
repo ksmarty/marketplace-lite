@@ -12,8 +12,9 @@ yourself, and only if you switch that on.
 
 - Search, or tap the area chip to switch city — typeahead suggestions, remembers
   where you were, works across Canada and the US.
-- Filters that Facebook actually honours: newest / cheapest / priciest, a
-  distance ring, and a posted-within window.
+- Filters that Facebook actually honours: newest / cheapest / priciest, plus
+  distance and posted-within pickers that open a list of values instead of
+  cycling through them.
 - Infinite scroll. Each scroll pulls another slice from a different sort order,
   then from the neighbouring cities inside your radius.
 - Photos open full screen with pinch-zoom and pan; the detail sheet shows
@@ -24,9 +25,13 @@ yourself, and only if you switch that on.
   seller* before you tap it.
 - Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
   in Settings, alongside Viewed and Messaged.
-- Recent searches appear as chips under the search box.
+- Recent searches and city suggestions are full-width rows, so a long place
+  name is readable and easy to hit.
 - The conversation with a seller is shown inline, read from your own Messenger
   thread for that listing.
+- If Facebook signs the saved session out, the app says so and offers to sign in
+  again instead of pretending the area is empty.
+- The Settings sheet shows the version you are running.
 
 ## Run
 
@@ -123,7 +128,7 @@ local or plain GETs.
 | `ml.messaged`| listings you messaged, + the seller id                 |
 | `ml.hidden` | listings you hid, with a snapshot for the settings list |
 | `ml.pinned` | listings you starred, with a snapshot                   |
-| `ml.history`| your last few searches, shown as chips                  |
+| `ml.history`| your last few searches, shown under the search box       |
 | `ml.prefs`  | last city, sort, query, distance, age and send mode     |
 | `ml.email`  | your email, so sign-in is pre-filled                    |
 

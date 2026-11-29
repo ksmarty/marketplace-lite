@@ -1,5 +1,11 @@
+import { readFileSync } from "node:fs";
 import { defineConfig, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
+
+// The release workflow bumps package.json, so this is the version that shipped.
+const pkg = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 const base = process.env.VITE_BASE || "/";
 const mount = base.endsWith("/") ? base : base + "/";
@@ -36,6 +42,7 @@ const rootAlias = {
 export default defineConfig({
   base,
   plugins: [react(), rootAlias],
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   server: {
     host: process.env.VITE_HOST || "0.0.0.0",
     port: Number(process.env.VITE_PORT || 5173),

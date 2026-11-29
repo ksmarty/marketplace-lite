@@ -97,6 +97,7 @@ export default function SettingsSheet({
         <p className="fineprint">
           Add to Home Screen from Safari's share sheet to run it like an app.
         </p>
+        <p className="fineprint version">Marketplace Lite {__APP_VERSION__}</p>
       </div>
     </div>
   );

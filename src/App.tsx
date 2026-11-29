@@ -140,6 +140,10 @@ export default function App() {
         onPin={pin}
         onCardsChange={setCards}
         onOpenSettings={() => push({ kind: "settings" })}
+        onSignIn={() => {
+          setSession(null);
+          setStack([]);
+        }}
       />
 
       {top?.kind === "detail" ? (

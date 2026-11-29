@@ -88,9 +88,14 @@ async function request<T>(path: string, init: RequestInit = {}, cookie?: string)
     data = null;
   }
   if (!res.ok) {
-    const message =
-      (data as { error?: string } | null)?.error || `request failed (${res.status})`;
-    throw new Error(message);
+    const body = data as { error?: string; code?: string } | null;
+    const error = new Error(body?.error || `request failed (${res.status})`) as Error & {
+      code?: string | null;
+      status?: number;
+    };
+    error.code = body?.code ?? null;
+    error.status = res.status;
+    throw error;
   }
   return data as T;
 }
@@ -162,6 +167,13 @@ export const api = {
     );
   },
 };
+
+/** True when Facebook has signed the saved cookie out (not a transient failure). */
+export function isSessionError(err: unknown) {
+  return Boolean(
+    err && typeof err === "object" && (err as { code?: string | null }).code === "session",
+  );
+}
 
 export function imageUrl(url: string | null | undefined) {
   if (!url) return null;
