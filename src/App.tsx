@@ -1,86 +1,192 @@
-import { useEffect, useState } from "react";
-import type { Card, Session } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Card } from "./api";
+import DetailSheet from "./components/DetailSheet";
+import LibrarySheet, { type LibraryKind } from "./components/LibrarySheet";
 import Login from "./components/Login";
 import SearchView from "./components/SearchView";
-import DetailSheet from "./components/DetailSheet";
 import SettingsSheet from "./components/SettingsSheet";
-import { useListingState, usePrefs, useSession } from "./store";
+import {
+  useBackClose,
+  useListingState,
+  usePrefs,
+  useSession,
+  type Saved,
+} from "./store";
+
+type Overlay =
+  | { kind: "detail"; card: Card }
+  | { kind: "settings" }
+  | { kind: "library"; lib: LibraryKind };
 
 export default function App() {
   const { session, setSession } = useSession();
   const { prefs, setPrefs } = usePrefs();
-  const listingState = useListingState();
-  const [active, setActive] = useState<Card | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const listing = useListingState();
+  const [stack, setStack] = useState<Overlay[]>([]);
+  const [cards, setCards] = useState<Card[]>([]);
+
+  const top = stack.length ? stack[stack.length - 1] : null;
+  const push = useCallback((next: Overlay) => setStack((cur) => [...cur, next]), []);
+  const pop = useCallback(() => setStack((cur) => cur.slice(0, -1)), []);
+
+  useBackClose(Boolean(top), pop);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
   }, []);
 
-  function handleSession(next: Session) {
-    setSession(next);
-    if (next.city && !prefs.city) setPrefs({ city: next.city });
-  }
+  const openCard = useCallback(
+    (card: Card) => {
+      listing.markViewed({ at: Date.now(), ...card });
+      push({ kind: "detail", card });
+    },
+    [listing, push],
+  );
 
-  if (!session) return <Login onSession={handleSession} />;
+  const pin = useCallback(
+    (card: Card) => {
+      listing.togglePin({ at: Date.now(), ...card });
+    },
+    [listing],
+  );
+
+  const counts = useMemo(
+    () => ({
+      viewed: Object.keys(listing.viewed).length,
+      messaged: Object.keys(listing.messaged).length,
+      pinned: Object.keys(listing.pinned).length,
+      hidden: Object.keys(listing.hidden).length,
+    }),
+    [listing.viewed, listing.messaged, listing.pinned, listing.hidden],
+  );
+
+  const libraryEntries = useCallback(
+    (kind: LibraryKind) => {
+      const source =
+        kind === "viewed"
+          ? listing.viewed
+          : kind === "messaged"
+            ? listing.messaged
+            : kind === "pinned"
+              ? listing.pinned
+              : listing.hidden;
+      return Object.entries(source as Record<string, Saved | { at: number; sellerId: string | null }>)
+        .map(([id, value]) => {
+          const entry: Saved =
+            "title" in value
+              ? (value as Saved)
+              : { at: value.at, title: "", price: null, image: null, city: null, createdTime: null };
+          return { id, entry };
+        })
+        .sort((a, b) => b.entry.at - a.entry.at);
+    },
+    [listing.viewed, listing.messaged, listing.pinned, listing.hidden],
+  );
+
+  const openLibraryCard = useCallback(
+    (id: string) => {
+      const known = cards.find((c) => c.id === id);
+      const saved = libraryEntries("pinned").find((e) => e.id === id)?.entry
+        || libraryEntries("hidden").find((e) => e.id === id)?.entry
+        || libraryEntries("viewed").find((e) => e.id === id)?.entry;
+      const card: Card = known || {
+        id,
+        title: saved?.title || "Listing",
+        price: saved?.price || null,
+        createdTime: saved?.createdTime || null,
+        image: saved?.image || null,
+        city: saved?.city || null,
+        state: null,
+        sellerId: null,
+        sellerName: null,
+        sold: false,
+        pending: false,
+        live: true,
+      };
+      push({ kind: "detail", card });
+    },
+    [cards, libraryEntries, push],
+  );
+
+  const swipe = useCallback(
+    (direction: 1 | -1) => {
+      if (!top || top.kind !== "detail") return;
+      const index = cards.findIndex((c) => c.id === top.card.id);
+      if (index < 0) return;
+      const next = cards[index + direction];
+      if (!next) return;
+      listing.markViewed({ at: Date.now(), ...next });
+      setStack((cur) => [...cur.slice(0, -1), { kind: "detail", card: next }]);
+    },
+    [cards, listing, top],
+  );
+
+  if (!session) return <Login onSession={setSession} />;
+
+  const cookie = session.cookie;
 
   return (
-    <>
+    <div className="app">
       <SearchView
-        cookie={session.cookie}
+        cookie={cookie}
         prefs={prefs}
         setPrefs={setPrefs}
-        viewed={listingState.viewed}
-        messaged={listingState.messaged}
-        hidden={listingState.hidden}
-        onOpen={(card) => {
-          listingState.markViewed(card.id);
-          setActive(card);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
+        viewed={listing.viewed}
+        messaged={listing.messaged}
+        hidden={listing.hidden}
+        pinned={listing.pinned}
+        onOpen={openCard}
+        onPin={pin}
+        onCardsChange={setCards}
+        onOpenSettings={() => push({ kind: "settings" })}
       />
 
-      {active ? (
+      {top?.kind === "detail" ? (
         <DetailSheet
-          card={active}
-          cookie={session.cookie}
-          messaged={!!listingState.messaged[active.id]}
+          key={top.card.id}
+          card={top.card}
+          cookie={cookie}
+          messaged={Boolean(listing.messaged[top.card.id])}
           sendMode={prefs.sendMode}
-          onClose={() => setActive(null)}
+          pinned={Boolean(listing.pinned[top.card.id])}
+          onClose={pop}
           onHide={() => {
-            listingState.hide({
-              id: active.id,
-              at: Date.now(),
-              title: active.title,
-              price: active.price,
-              image: active.image,
-            });
-            setActive(null);
+            listing.hide({ at: Date.now(), ...top.card });
+            pop();
           }}
-          onMessaged={() => listingState.markMessaged(active.id, active.sellerId)}
-          onUnmessaged={() => listingState.unmarkMessaged(active.id)}
+          onPin={() => pin(top.card)}
+          onMessaged={(sellerId) => listing.markMessaged(top.card.id, sellerId)}
+          onUnmessaged={() => listing.unmarkMessaged(top.card.id)}
+          onSwipe={swipe}
         />
       ) : null}
 
-      {settingsOpen ? (
-        <SettingsSheet
-          session={session}
-          hidden={listingState.hidden}
-          viewedCount={Object.keys(listingState.viewed).length}
-          messagedCount={Object.keys(listingState.messaged).length}
-          onUnhide={listingState.unhide}
-          onClearViewed={listingState.clearViewed}
-          onSignOut={() => {
-            setSettingsOpen(false);
-            setActive(null);
-            setSession(null);
-          }}
-          onClose={() => setSettingsOpen(false)}
-          sendMode={prefs.sendMode}
-          onSendModeChange={(mode) => setPrefs({ sendMode: mode })}
+      {top?.kind === "library" ? (
+        <LibrarySheet
+          kind={top.lib}
+          entries={libraryEntries(top.lib)}
+          onClose={pop}
+          onOpen={openLibraryCard}
+          onUnhide={listing.unhide}
         />
       ) : null}
-    </>
+
+      {top?.kind === "settings" ? (
+        <SettingsSheet
+          session={session}
+          counts={counts}
+          sendMode={prefs.sendMode}
+          onSendModeChange={(mode) => setPrefs({ sendMode: mode })}
+          onOpenLibrary={(lib) => setStack((cur) => [...cur.slice(0, -1), { kind: "library", lib }])}
+          onClearViewed={listing.clearViewed}
+          onSignOut={() => {
+            setSession(null);
+            setStack([]);
+          }}
+          onClose={pop}
+        />
+      ) : null}
+    </div>
   );
 }

@@ -3,14 +3,20 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { submitCode, startLogin, shutdown } from "./auth.mjs";
-import { fetchImage, item, search, sessionInfo } from "./fb.mjs";
-import { sendMessage } from "./messenger.mjs";
+import { citySuggestions, fetchImage, item, search, sessionInfo } from "./fb.mjs";
+import { readThread, sendMessage } from "./messenger.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 8787);
 
 app.use(express.json({ limit: "256kb" }));
+
+function clampInt(value, min, max, fallback) {
+  const n = Number.parseInt(String(value ?? ""), 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
 
 function cookieOf(req) {
   const raw =
@@ -111,8 +117,32 @@ app.get("/api/search", async (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.slice(0, 120) : "";
     const city = typeof req.query.city === "string" ? req.query.city.slice(0, 80) : "";
     const sort = req.query.sort === "price" ? "price_ascend" : "creation_time_descend";
-    const result = await search({ city, query: q, sort, cookie });
+    const radius = clampInt(req.query.radius, 0, 500, 0);
+    const ageDays = clampInt(req.query.age, 0, 3650, 0);
+    const page = clampInt(req.query.page, 0, 20, 0);
+    const result = await search({ city, query: q, sort, cookie, radius, ageDays, page });
     res.json(result);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// Place-name autocomplete for the city chip (baked table, no network).
+app.get("/api/cities", (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  res.json({ cities: citySuggestions(q, 8) });
+});
+
+app.get("/api/thread", async (req, res) => {
+  try {
+    const cookie = cookieOf(req);
+    if (!cookie) return res.status(401).json({ error: "not signed in" });
+    const listingId = String(req.query.listingId || "");
+    const sellerId = String(req.query.sellerId || "");
+    if (!listingId && !sellerId) {
+      return res.status(400).json({ error: "need a listing or seller" });
+    }
+    res.json(await readThread({ cookie, listingId, sellerId }));
   } catch (err) {
     fail(res, err);
   }

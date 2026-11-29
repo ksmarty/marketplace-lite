@@ -895,3 +895,411 @@ img {
 .hidden-meta .row-title {
   font-size: 13.5px;
 }
+
+/* ── v2: gesture shell, library, viewer, thread, filters ─────────────── */
+
+.app {
+  min-height: 100%;
+}
+
+/* Close button lives in a floating bar: top right, and stays there while
+   the sheet scrolls because the sheet itself never scrolls. */
+.sheet-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + var(--safe-top)) 12px 0;
+  pointer-events: none;
+}
+
+.sheet-bar > * {
+  pointer-events: auto;
+}
+
+.close {
+  position: static;
+  width: 38px;
+  height: 38px;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  border: 0;
+}
+
+.icon-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.icon-btn.on {
+  color: #ffd166;
+}
+
+.icon-group {
+  display: flex;
+  gap: 8px;
+}
+
+.icon-group .icon-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 14px;
+  width: 48px;
+  height: 48px;
+}
+
+.gallery-hint {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.seller-rating {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.seller-rating .stars {
+  color: #ffd166;
+  letter-spacing: 1px;
+  margin-right: 6px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.map {
+  margin: 16px 0 4px;
+}
+
+.map iframe {
+  width: 100%;
+  height: 170px;
+  border: 0;
+  border-radius: 14px;
+  filter: grayscale(0.25);
+}
+
+.thread {
+  margin-top: 20px;
+  display: grid;
+  gap: 8px;
+}
+
+.bubble {
+  justify-self: start;
+  max-width: 84%;
+  background: var(--surface-2);
+  border-radius: 16px;
+  padding: 9px 12px;
+  font-size: 14px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+
+.bubble.mine {
+  justify-self: end;
+  background: var(--accent);
+  color: #fff;
+}
+
+.bubble-time {
+  display: block;
+  font-size: 11px;
+  opacity: 0.65;
+  margin-top: 3px;
+}
+
+.thread-loading {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.history {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 14px 10px;
+  scrollbar-width: none;
+}
+
+.history::-webkit-scrollbar {
+  display: none;
+}
+
+.chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.chip.static {
+  pointer-events: none;
+  color: var(--muted);
+}
+
+.sentinel {
+  height: 1px;
+}
+
+.loading-more {
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 18px 0 calc(24px + var(--safe-bottom));
+}
+
+.card .star {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  border: 0;
+}
+
+.card .star svg {
+  width: 17px;
+  height: 17px;
+}
+
+.card .star.on {
+  color: #ffd166;
+}
+
+.card.skeleton .bar {
+  height: 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.card.skeleton .bar.w40 {
+  width: 40%;
+}
+
+.card.skeleton .bar.w60 {
+  width: 60%;
+}
+
+/* Library */
+.library {
+  display: grid;
+  gap: 10px;
+}
+
+.lib-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lib-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.lib-thumb {
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.lib-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lib-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lib-price {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lib-title {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notice.inline {
+  background: none;
+  padding: 14px 0;
+}
+
+/* Settings rows */
+.stat {
+  border: 0;
+  background: none;
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  text-align: center;
+  color: var(--text);
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.stat-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.row.column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.city-form {
+  display: flex;
+  gap: 8px;
+  margin: 2px 0 14px;
+}
+
+.city-form .search-input {
+  flex: 1;
+}
+
+.spinner.light {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+}
+
+/* Photo viewer */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  animation: fade 0.16s ease;
+}
+
+.viewer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + var(--safe-top)) 12px 8px;
+}
+
+.viewer-count {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+
+.viewer-stage.dragging {
+  cursor: grabbing;
+}
+
+.viewer-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  will-change: transform;
+  user-select: none;
+}
+
+.viewer-dots {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  padding: 10px 0 calc(16px + var(--safe-bottom));
+}
+
+.viewer-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.viewer-dots span.on {
+  background: #fff;
+}

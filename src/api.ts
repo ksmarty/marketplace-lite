@@ -11,19 +11,45 @@ export type Card = {
   sold: boolean;
   pending: boolean;
   live: boolean;
+  /** Distance from the searched city, in km. City-granular, so usually 0. */
+  km?: number | null;
 };
+
+export type Rating = { average: number; count: number };
 
 export type Detail = Card & {
   description: string | null;
   photos: string[];
   delivery: string[];
   seller: { id: string | null; name: string | null };
+  rating?: Rating | null;
+  coords?: { lat: number; lon: number } | null;
+  place?: string | null;
+};
+
+export type Area = {
+  requested: string | null;
+  slug: string;
+  city: string | null;
+  matched: boolean;
+  coords: { lat: number; lon: number } | null;
+  radius: number | null;
 };
 
 export type SearchResult = {
-  area: { requested: string | null; slug: string; city: string | null };
+  area: Area;
   listings: Card[];
+  page: number;
+  next: boolean;
+  source: { slug: string; query: string; sort: string | null } | null;
   fetchedAt: number;
+};
+
+export type Thread = {
+  ok: boolean;
+  reason: "no-dock" | "empty-thread" | null;
+  title: string | null;
+  messages: { mine: boolean; time: string; from: string; text: string }[];
 };
 
 export type Session = {
@@ -69,13 +95,38 @@ async function request<T>(path: string, init: RequestInit = {}, cookie?: string)
   return data as T;
 }
 
+export type SearchArgs = {
+  q: string;
+  city: string;
+  sort: "new" | "price";
+  radius?: number;
+  age?: number;
+  page?: number;
+};
+
 export const api = {
-  search(cookie: string, q: string, city: string, sort: "new" | "price") {
-    const params = new URLSearchParams({ q, city, sort });
+  search(cookie: string, args: SearchArgs) {
+    const params = new URLSearchParams({
+      q: args.q,
+      city: args.city,
+      sort: args.sort,
+    });
+    if (args.radius) params.set("radius", String(args.radius));
+    if (args.age) params.set("age", String(args.age));
+    if (args.page) params.set("page", String(args.page));
     return request<SearchResult>(`/api/search?${params.toString()}`, {}, cookie);
   },
   item(cookie: string, id: string) {
     return request<Detail>(`/api/item/${id}`, {}, cookie);
+  },
+  cities(q: string) {
+    return request<{ cities: string[] }>(
+      `/api/cities?q=${encodeURIComponent(q)}`,
+    );
+  },
+  thread(cookie: string, listingId: string, sellerId: string) {
+    const params = new URLSearchParams({ listingId, sellerId });
+    return request<Thread>(`/api/thread?${params.toString()}`, {}, cookie);
   },
   session(cookie: string) {
     return request<{

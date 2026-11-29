@@ -43,6 +43,83 @@ function cookiesFor(cookie) {
   }));
 }
 
+const CHROMIUM =
+  process.env.CHROMIUM_PATH ||
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+  "/usr/bin/chromium";
+
+// A dedicated browser per job: a shared instance can sit throttled in the
+// background and then Facebook never hydrates the panel we need.
+async function launchBrowser() {
+  return chromium
+    .launch({
+      executablePath: CHROMIUM,
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-blink-features=AutomationControlled",
+      ],
+    })
+    .catch((err) => {
+      const raw = String(err?.message || err);
+      const wrapped = new Error(
+        /Target page, context or browser has been closed|browserType\.launch|ENOENT|EACCES/.test(raw)
+          ? "The headless browser could not start on this server. Check the container's HOME directory is writable."
+          : raw,
+      );
+      wrapped.status = 503;
+      wrapped.cause = raw;
+      throw wrapped;
+    });
+}
+
+function itemUrl(id) {
+  return `https://www.facebook.com/marketplace/item/${id}/`;
+}
+
+/**
+ * Opens the listing and presses its own message button so the Messenger dock
+ * appears. Returns the composer locator, or null when the dock never opened.
+ */
+async function openDock(page, { listingId, sellerId, tries = 40 }) {
+  const target = /^\d{3,25}$/.test(String(listingId || ""))
+    ? itemUrl(listingId)
+    : `https://www.facebook.com/messages/t/${sellerId}/`;
+  await page.goto(target, { waitUntil: "domcontentloaded", timeout: 45000 });
+
+  // Two labels show up depending on thread state: "Send message to …" for a
+  // fresh conversation, "Message again" once one exists. Both have hidden
+  // 0x0 twins, so only boxes with real size are clickable.
+  const openers = page
+    .getByText("Message again", { exact: true })
+    .or(page.locator('[aria-label^="Send message to"]'));
+  const order = [];
+  for (let wait = 0; wait < tries && !order.length; wait += 1) {
+    await sleep(500);
+    const total = await openers.count().catch(() => 0);
+    for (let i = total - 1; i >= 0; i -= 1) {
+      const box = await openers.nth(i).boundingBox().catch(() => null);
+      if (box && box.width >= 20 && box.height >= 12) order.push(i);
+    }
+  }
+  for (const i of order) {
+    const el = openers.nth(i);
+    await el.scrollIntoViewIfNeeded().catch(() => {});
+    await el.click({ timeout: 8000 }).catch(() => {});
+    for (let w = 0; w < 24; w += 1) {
+      await sleep(500);
+      const boxes = page.locator('div[contenteditable="true"][role="textbox"]');
+      const n = await boxes.count().catch(() => 0);
+      for (let k = n - 1; k >= 0; k -= 1) {
+        const cand = boxes.nth(k);
+        if (await cand.isVisible().catch(() => false)) return cand;
+      }
+    }
+  }
+  return null;
+}
+
 export async function sendMessage({ cookie, sellerId, listingId, text }) {
   const clean = String(text || "").trim();
   if (!clean) {
@@ -61,32 +138,7 @@ export async function sendMessage({ cookie, sellerId, listingId, text }) {
     throw err;
   }
 
-  // A dedicated browser: a shared instance can sit throttled in the background
-  // and then Facebook never hydrates the seller panel we need to click.
-  const b = await chromium
-    .launch({
-      executablePath:
-        process.env.CHROMIUM_PATH ||
-        process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-        "/usr/bin/chromium",
-      args: [
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        "--disable-blink-features=AutomationControlled",
-      ],
-    })
-    .catch((err) => {
-      const raw = String(err?.message || err);
-      const wrapped = new Error(
-        /Target page, context or browser has been closed|browserType\.launch|ENOENT|EACCES/.test(raw)
-          ? "The headless browser could not start on this server, so nothing was sent. Check the container's HOME directory is writable, or use the Messenger hand-off instead."
-          : raw,
-      );
-      wrapped.status = 503;
-      wrapped.cause = raw;
-      throw wrapped;
-    });
+  const b = await launchBrowser();
   const context = await b.newContext({
     userAgent: DESKTOP_UA,
     viewport: { width: 1280, height: 900 },
@@ -98,45 +150,12 @@ export async function sendMessage({ cookie, sellerId, listingId, text }) {
   try {
     // The thread URL alone lands on the inbox, so drive it from the listing the
     // way a person would: its own "Send message to …" button opens the composer.
-    const target = /^\d{3,25}$/.test(String(listingId || ""))
-      ? `https://www.facebook.com/marketplace/item/${listingId}/`
-      : `https://www.facebook.com/messages/t/${sellerId}/`;
-    await page.goto(target, { waitUntil: "domcontentloaded", timeout: 45000 });
-
-    // The seller panel with its "Send message to …" button hydrates late, and a
-    // click only counts once the docked composer shows up.
-    let composer = null;
-    // Two labels show up depending on the thread state: "Send message to …"
-    // on a fresh conversation, "Message again" once one exists.
-    const openers = page
+    const composer = await openDock(page, { listingId, sellerId });
+    const total = await page
       .getByText("Message again", { exact: true })
-      .or(page.locator('[aria-label^="Send message to"]'));
-    let total = 0;
-    const order = [];
-    for (let wait = 0; wait < 40 && !order.length; wait += 1) {
-      await sleep(500);
-      total = await openers.count().catch(() => 0);
-      for (let i = total - 1; i >= 0; i -= 1) {
-        const box = await openers.nth(i).boundingBox().catch(() => null);
-        if (box && box.width >= 20 && box.height >= 12) order.push(i);
-      }
-    }
-    for (const i of order) {
-      const el = openers.nth(i);
-      await el.scrollIntoViewIfNeeded().catch(() => {});
-      await el.click({ timeout: 8000 }).catch(() => {});
-      for (let w = 0; w < 24 && !composer; w += 1) {
-        await sleep(500);
-        const boxes = page.locator('div[contenteditable="true"][role="textbox"]');
-        const n = await boxes.count().catch(() => 0);
-        for (let k = n - 1; k >= 0 && !composer; k -= 1) {
-          const cand = boxes.nth(k);
-          if (await cand.isVisible().catch(() => false)) composer = cand;
-        }
-      }
-      if (composer) break;
-    }
-
+      .or(page.locator('[aria-label^="Send message to"]'))
+      .count()
+      .catch(() => 0);
     if (!composer) {
       const diag = await page
         .evaluate(() => {
@@ -152,7 +171,7 @@ export async function sendMessage({ cookie, sellerId, listingId, text }) {
       const err = new Error(
         /log in|password/i.test(diag.body) && diag.body.length < 1500
           ? "Facebook asked for a sign-in again — sign in once more in the app."
-          : `No message box. openers=${total} clicked=${order.length} editors=${JSON.stringify(
+          : `No message box. openers=${total} editors=${JSON.stringify(
               diag.eds,
             )} page=${diag.body}`,
       );
@@ -184,6 +203,94 @@ export async function sendMessage({ cookie, sellerId, listingId, text }) {
     }
 
     return { ok: true, verified, sellerId: String(sellerId) };
+  } finally {
+    await context.close().catch(() => {});
+    await b.close().catch(() => {});
+  }
+}
+
+const threadCache = new Map(); // listingId -> { at, payload }
+const THREAD_TTL = 60 * 1000;
+
+/**
+ * Reads the Messenger thread that belongs to a listing, so the app can show
+ * the conversation instead of bouncing out to Messenger. Best-effort: the dock
+ * only renders history for threads that already exist, and Facebook's DOM is
+ * not a contract.
+ */
+export async function readThread({ cookie, listingId, sellerId }) {
+  const key = String(listingId || sellerId || "");
+  const hit = threadCache.get(key);
+  if (hit && Date.now() - hit.at < THREAD_TTL) return hit.payload;
+
+  const b = await launchBrowser();
+  const context = await b.newContext({
+    userAgent: DESKTOP_UA,
+    viewport: { width: 1280, height: 900 },
+    locale: "en-US",
+  });
+  await context.addCookies(cookiesFor(cookie));
+  const page = await context.newPage();
+
+  try {
+    const composer = await openDock(page, { listingId, sellerId, tries: 20 });
+    if (!composer) {
+      const payload = { ok: false, reason: "no-dock", messages: [] };
+      threadCache.set(key, { at: Date.now(), payload });
+      return payload;
+    }
+
+    // History streams in after the dock opens; wait for the log to settle.
+    let snapshot = { title: null, messages: [] };
+    for (let i = 0; i < 20; i += 1) {
+      await sleep(600);
+      snapshot = await page
+        .evaluate(() => {
+          const log = document.querySelector('[role="log"]');
+          if (!log) return { title: null, messages: [] };
+          const out = [];
+          const seen = new Set();
+          const push = (raw) => {
+            if (!raw || seen.has(raw)) return;
+            const label = raw.replace(/^Enter,\s*/, "").trim();
+            const m = label.match(
+              /^Message (sent|received) (\d{1,2}:\d{2}\s?[AP]M) by (.+?):\s*([\s\S]*)$/,
+            );
+            if (!m) return;
+            // Messenger renders "You started this chat." as a sent message; it is
+            // a status line, not something anyone said.
+            if (/^you started this chat\.?$/i.test(m[4].trim())) return;
+            seen.add(raw);
+            out.push({
+              mine: m[1] === "sent",
+              time: m[2],
+              from: m[3].trim(),
+              text: m[4].trim(),
+            });
+          };
+          for (const node of log.querySelectorAll('[aria-label]')) {
+            push(node.getAttribute("aria-label"));
+          }
+          return {
+            title: (log.getAttribute("aria-label") || "").replace(
+              /^Messages in conversation titled\s*/,
+              "",
+            ),
+            messages: out,
+          };
+        })
+        .catch(() => ({ title: null, messages: [] }));
+      if (snapshot.messages.length) break;
+    }
+
+    const payload = {
+      ok: snapshot.messages.length > 0,
+      reason: snapshot.messages.length ? null : "empty-thread",
+      title: snapshot.title,
+      messages: snapshot.messages,
+    };
+    threadCache.set(key, { at: Date.now(), payload });
+    return payload;
   } finally {
     await context.close().catch(() => {});
     await b.close().catch(() => {});

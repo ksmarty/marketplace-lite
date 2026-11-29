@@ -8,6 +8,15 @@ import {
   toCard,
   toDetail,
 } from "./parse.mjs";
+import {
+  cityCoords,
+  cityIdFor,
+  geocode,
+  haversine,
+  nearbyCities,
+  rememberCityId as persistCityId,
+  suggestCities,
+} from "./geo.mjs";
 
 const DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
@@ -61,10 +70,34 @@ export function slugifyCity(input) {
     .replace(/^-|-$/g, "");
 }
 
+// Facebook reports boroughs and former municipalities as the listing's city,
+// so "Brooklyn" has to answer "New York" and "Scarborough" has to answer
+// "Toronto" or a perfectly good search page looks like a failed match.
+const SUB_CITY = {
+  // Boroughs of one city page. Keep this list tight: Mississauga, Brampton and
+  // Burnaby are their own cities, and aliasing them to Toronto or Vancouver
+  // made a failed slug look like a successful match.
+  brooklyn: "newyork",
+  queens: "newyork",
+  bronx: "newyork",
+  statenisland: "newyork",
+  manhattan: "newyork",
+  scarborough: "toronto",
+  etobicoke: "toronto",
+  northyork: "toronto",
+  eastyork: "toronto",
+  york: "toronto",
+  verdun: "montreal",
+  lasalle: "montreal",
+};
+
 function squash(s) {
-  return String(s || "")
+  const key = String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
+  return SUB_CITY[key] ?? key;
 }
 
 // Facebook's slug for a city is not always the city name (New York -> nyc,
@@ -85,18 +118,26 @@ const CITY_ALIASES = {
   sandiego: ["sd"],
 };
 
-export function slugCandidates(input) {
+export function slugCandidates(input, hint = null) {
   const raw = String(input || "").trim();
   if (!raw) return [];
   if (/^\d{6,}$/.test(raw)) return [raw];
   const base = slugifyCity(raw);
-  const out = new Set([base]);
+  const out = new Set();
+  for (const alias of CITY_ALIASES[base.replace(/-/g, "")] ?? []) out.add(alias);
+  out.add(base);
   out.add(base.replace(/-/g, ""));
   if (base.startsWith("st-")) out.add("saint-" + base.slice(3));
   if (base.startsWith("saint-")) out.add("st-" + base.slice(6));
   if (base.startsWith("mount-")) out.add("mt-" + base.slice(6));
   if (base.startsWith("fort-")) out.add("ft-" + base.slice(5));
-  for (const alias of CITY_ALIASES[base.replace(/-/g, "")] ?? []) out.add(alias);
+  // Smaller towns only resolve with a province/state suffix: `mississauga` falls
+  // back to the account's home city, `mississauga-on` finds Mississauga.
+  const suffixes = hint ? [hint, "on", "bc", "ab", "qc"] : ["on", "bc", "ab", "qc"];
+  for (const suffix of suffixes) {
+    const full = `${base}-${suffix}`;
+    if (full !== base) out.add(full);
+  }
   return [...out].filter(Boolean).slice(0, 4);
 }
 
@@ -134,28 +175,261 @@ export async function resolveCity(input, cookie) {
   return { slug: cands[0], city: null, matched: false, requested: raw };
 }
 
-export async function search({ city, query, sort, cookie }) {
-  const raw = String(city || "").trim();
-  const cands = raw ? slugCandidates(raw) : ["toronto"];
-  let fallback = null;
-  for (const slug of cands) {
+/**
+ * Facebook's search page sitemap is one page only: `?page=`, `&after=` and
+ * `&cursor=` are all ignored, and the GraphQL endpoint cannot be replayed
+ * (the SSR page ships no fb_dtsg/doc_id). Infinite scroll is therefore
+ * synthesised from independent sources that each return a different set.
+ */
+function pageSources({ slug, query, sort, areaCity, radius }) {
+  const sources = [];
+  if (query) {
+    const other = sort === "price_ascend" ? "creation_time_descend" : "price_ascend";
+    sources.push({ slug, query, sort: other });
+    sources.push({ slug, query, sort: "price_descend" });
+  }
+  // A city feed has no second page of its own, so browsing scrolls into the
+  // surrounding market instead — which is what the real Marketplace feed shows
+  // anyway (a Toronto page carries Hamilton and Mississauga listings).
+  const reach = Number(radius) || 0;
+  const spread = reach > 0 ? Math.min(reach, 120) : 80;
+  if (areaCity && (reach >= 25 || !query)) {
+    for (const n of nearbyCities(areaCity, spread).slice(0, 3)) {
+      // Use the learned city page id when we have it: a bare slug for a town
+      // Facebook does not recognise serves the global home feed, which would
+      // sprinkle Hamilton, St Catharines and even Brooklyn into a Toronto browse.
+      const s = cityIdFor(n.name) ?? slugifyCity(n.name);
+      if (!s || s === slug) continue;
+      sources.push({ slug: s, query: query || "", sort: query ? sort : null, expect: n.name });
+    }
+  }
+  return sources;
+}
+
+async function fetchObjects(step, cookie) {
+  try {
+    const html = await getDoc(searchUrl(step.slug, step.query, step.sort), cookie);
+    const objects = extractListings(html);
+    // A seed city we could not resolve to a page id serves the global home feed;
+    // keep only the listings actually in that city rather than sprinkling
+    // unrelated cities into the result.
+    if (!step.expect) return objects;
+    return objects.filter((o) => squashMatch(o?.location?.reverse_geocode?.city || "", step.expect));
+  } catch {
+    return [];
+  }
+}
+
+// Facebook only scopes the AREA FEED to a city when the slug is one it
+// recognises (toronto, hamilton, …). Slugs like `vancouver` fall back to the
+// mixed home feed. Every listing carries the real city PAGE id, so once one is
+// seen the numeric path /marketplace/<id>/ is deterministic — cache it.
+const cityIdCache = new Map(); // squashed city name -> page id
+
+function cityIdFrom(objects, raw) {
+  for (const o of objects ?? []) {
+    const rg = o?.location?.reverse_geocode;
+    const page = rg?.city_page;
+    if (!page?.id) continue;
+    if (squashMatch(rg?.city || "", raw) || squashMatch(page?.display_name || "", raw)) {
+      return String(page.id);
+    }
+  }
+  return null;
+}
+
+function rememberCityId(city, slug) {
+  if (city && /^\d+$/.test(String(slug || ""))) {
+    cityIdCache.set(squash(city), String(slug));
+    persistCityId(city, slug); // survives a restart, so the next lookup is one request
+  }
+}
+
+async function oneCandidate(slug, { raw, query, sort, cookie }) {
+  try {
     const html = await getDoc(searchUrl(slug, query, sort), cookie);
     const objects = extractListings(html);
-    const result = {
+    const city = cityOf(objects);
+    // A city page (numeric id) is authoritative even when its first listings come
+    // from the neighbouring town — Facebook files Richmond Hill under Markham and
+    // Gatineau under Ottawa. So a page counts as matched when the requested city
+    // appears at all, not only when it is the majority.
+    const hasRequested =
+      !!raw &&
+      objects.some((o) => squashMatch(o?.location?.reverse_geocode?.city || "", raw));
+    const matched = !raw || squashMatch(city, raw) || hasRequested;
+    // "Brooklyn" is the same page as New York, but a chip that reads Brooklyn
+    // when the user asked for New York is just confusing: prefer the request.
+    const literal = (v) =>
+      String(v || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+    const sameName = literal(city) === literal(raw);
+    return {
       area: {
         requested: raw || null,
         slug,
-        city: cityOf(objects),
-        matched: !raw || squashMatch(cityOf(objects), raw),
+        // show the city Facebook reports, unless it is just the neighbouring
+        // majority — then fall back to what the caller asked for
+        city: sameName ? city : hasRequested ? null : city,
+        matched,
       },
-      listings: objects.map(toCard),
+      objects,
       fetchedAt: Date.now(),
     };
-    if (!fallback) fallback = result;
-    if (!result.listings.length) continue;
-    if (result.area.matched) return result;
+  } catch (err) {
+    return { error: err };
   }
-  return fallback ?? { area: { requested: raw || null, slug: cands[0], city: null, matched: false }, listings: [], fetchedAt: Date.now() };
+}
+
+async function primaryPage({ raw, cands, query, sort, cookie }) {
+  const ctx = { raw, query, sort, cookie };
+  let lastError = null;
+  let best = null;
+  const queue = cands.slice();
+
+  // The first two candidates are raced: for the smaller towns the plain slug
+  // silently falls back to the account's home city and the province-qualified
+  // slug is correct, so waiting for them one after another doubled the latency
+  // of every area switch.
+  while (queue.length) {
+    const batch = queue.splice(0, best ? 1 : 2);
+    const results = await Promise.all(batch.map((slug) => oneCandidate(slug, ctx)));
+    for (const result of results) {
+      if (result.error) {
+        lastError = result.error;
+        continue;
+      }
+      if (!best || (!best.objects.length && result.objects.length)) best = result;
+      if (!result.objects.length) continue;
+      if (result.area.matched) {
+        rememberCityId(result.area.city, result.area.slug);
+        const learned = cityIdFrom(result.objects, raw);
+        if (learned) rememberCityId(result.area.city, learned);
+        return result;
+      }
+    }
+  }
+
+  if (best && raw) {
+    const id =
+      cityIdCache.get(squash(raw)) ?? (best.objects.length ? cityIdFrom(best.objects, raw) : null);
+    if (id && String(id) !== String(best.area.slug)) {
+      const retry = await oneCandidate(String(id), ctx);
+      if (!retry.error && retry.objects.length && squashMatch(retry.area.city, raw)) {
+        rememberCityId(retry.area.city, id);
+        best = retry;
+      } else if (retry.error) {
+        lastError = retry.error;
+      }
+    }
+  }
+  if (best) return best;
+  if (lastError) throw lastError;
+  return {
+    area: { requested: raw || null, slug: cands[0], city: null, matched: false },
+    objects: [],
+    fetchedAt: Date.now(),
+  };
+}
+
+function summarize({ primary, areaCity, areaCoords, objects, radius, ageDays, page, total, source }) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const minTime = ageDays > 0 ? nowSec - Number(ageDays) * 86400 : 0;
+  const seen = new Set();
+  const listings = [];
+  for (const o of objects) {
+    const card = toCard(o);
+    if (!card || !card.id || seen.has(String(card.id))) continue;
+    seen.add(String(card.id));
+    if (minTime && (!card.createdTime || card.createdTime < minTime)) continue;
+    const km =
+      areaCoords && card.city ? haversine(areaCoords, cityCoords(card.city)) : null;
+    // Inside a chosen radius only listings whose distance we actually know can
+    // be kept — otherwise the filter would silently pass everything.
+    if (Number(radius) > 0 && (km == null || km > Number(radius))) continue;
+    listings.push(km == null ? card : { ...card, km });
+  }
+  return {
+    area: {
+      ...primary.area,
+      city: areaCity,
+      coords: areaCoords,
+      radius: Number(radius) || null,
+    },
+    listings,
+    page,
+    source,
+    next: page + 1 < total,
+    fetchedAt: Date.now(),
+  };
+}
+
+export async function search({
+  city,
+  query,
+  sort,
+  cookie,
+  radius = 0,
+  ageDays = 0,
+  page = 0,
+}) {
+  const raw = String(city || "").trim();
+  const geo = raw ? await geocode(raw) : null;
+  // A known city page id is exact and city-scoped, so it skips slug guessing
+  // entirely (one request instead of a race between guessed slugs).
+  const knownId = raw ? cityIdFor(raw) : null;
+  const cands = raw
+    ? knownId
+      ? [knownId]
+      : slugCandidates(raw, geo?.region ?? null)
+    : ["toronto"];
+  const primary = await primaryPage({ raw, cands, query, sort, cookie });
+  const areaCity = primary.area.city || (raw ? raw : null);
+  const areaCoords = areaCity ? await geocode(areaCity) : null;
+  const sources = pageSources({
+    slug: primary.area.slug,
+    query,
+    sort,
+    areaCity,
+    radius,
+  });
+  const total = sources.length + 1;
+
+  if (page <= 0) {
+    return summarize({
+      primary,
+      areaCity,
+      areaCoords,
+      objects: primary.objects,
+      radius,
+      ageDays,
+      page: 0,
+      total,
+      source: { slug: primary.area.slug, query, sort: query ? sort : null },
+    });
+  }
+
+  const step = sources[page - 1];
+  const objects = step ? await fetchObjects(step, cookie) : [];
+  return summarize({
+    primary,
+    areaCity,
+    areaCoords,
+    objects,
+    radius,
+    ageDays,
+    page,
+    total,
+    source: step ?? null,
+  });
+}
+
+/** Place-name autocomplete for the city editor (no network). */
+export function citySuggestions(query, limit = 8) {
+  return suggestCities(query, limit);
 }
 
 function squashMatch(city, requested) {
@@ -188,10 +462,36 @@ export async function item(id, cookie) {
   const primary = around && String(around.id ?? "") === String(id) ? around : null;
   const photosObj = objectWith(html, "listing_photos");
   const chosen = mergeObjects(mergeObjects(sameId, photosObj), primary);
-  if (chosen && chosen.marketplace_listing_title) return toDetail(chosen, id);
-  if (sameId) return toDetail(sameId, id);
-  if (primary) return toDetail(primary, id);
-  if (objects[0]) return toDetail(objects[0], id);
+
+  // Seller rating and the coarse map point live in their own objects on the
+  // item page: `seller_stats` holds the five-star average, `latitude` is the
+  // city centre Facebook associates with the listing.
+  const stats = objectWith(html, "seller_stats");
+  const ratingSource =
+    (stats && stats.five_star_ratings_average != null ? stats : null) ??
+    objectWith(html, "five_star_ratings_average");
+  const point = objectWith(html, "latitude");
+  const place = objectWith(html, "location_text");
+  const extras = {
+    rating:
+      ratingSource && ratingSource.five_star_ratings_average != null
+        ? {
+            average: Number(ratingSource.five_star_ratings_average),
+            count: Number(ratingSource.five_star_total_rating_count_by_role ?? 0),
+          }
+        : null,
+    coords:
+      point && Number(point.latitude) && Number(point.longitude)
+        ? { lat: Number(point.latitude), lon: Number(point.longitude) }
+        : null,
+    place: (place && place.location_text && place.location_text.text) || null,
+  };
+  const detail = (o) => ({ ...toDetail(o, id), ...extras });
+
+  if (chosen && chosen.marketplace_listing_title) return detail(chosen);
+  if (sameId) return detail(sameId);
+  if (primary) return detail(primary);
+  if (objects[0]) return detail(objects[0]);
   const err = new Error("listing not found");
   err.status = 404;
   throw err;

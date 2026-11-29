@@ -10,6 +10,24 @@ looked at or messaged about, hide the ones you are done with, and message
 sellers. Reading is plain `GET` requests; the only write is a message you send
 yourself, and only if you switch that on.
 
+- Search, or tap the area chip to switch city — typeahead suggestions, remembers
+  where you were, works across Canada and the US.
+- Filters that Facebook actually honours: newest / cheapest / priciest, a
+  distance ring, and a posted-within window.
+- Infinite scroll. Each scroll pulls another slice from a different sort order,
+  then from the neighbouring cities inside your radius.
+- Photos open full screen with pinch-zoom and pan; the detail sheet shows
+  description, seller rating, map and how long ago it was posted ("yesterday",
+  "8 weeks ago").
+- Every listing you open is remembered as viewed; anything you messaged or hid
+  is remembered too, so a card can say *viewed 3 days ago* or *you messaged this
+  seller* before you tap it.
+- Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
+  in Settings, alongside Viewed and Messaged.
+- Recent searches appear as chips under the search box.
+- The conversation with a seller is shown inline, read from your own Messenger
+  thread for that listing.
+
 ## Run
 
 ```bash
@@ -70,7 +88,9 @@ Two ways, both stored in `localStorage` and never sent anywhere except Facebook:
    new browser.
 
 The session lands in `localStorage` under `ml.session`, so the app stays signed
-in until you sign out or Facebook expires the cookies.
+in until you sign out or Facebook expires the cookies. Settings → *Copy token*
+puts that cookie header on the clipboard in the `c_user=…; xs=…` form other
+tools expect, and *Import token* takes one back.
 
 ## Install on iPhone
 
@@ -99,11 +119,13 @@ local or plain GETs.
 | key         | contents                                              |
 | ----------- | ----------------------------------------------------- |
 | `ml.session`| cookie header, display name, user id, home city        |
-| `ml.viewed` | listing ids you have opened                            |
-| `ml.messaged`| listing ids you tapped **Message** on, + seller id    |
+| `ml.viewed` | listings you have opened, with a snapshot for the list  |
+| `ml.messaged`| listings you messaged, + the seller id                 |
 | `ml.hidden` | listings you hid, with a snapshot for the settings list |
-| `ml.prefs`  | last city, sort, query and send mode                    |
-| `ml.email`  | your email, so sign-in is pre-filled                   |
+| `ml.pinned` | listings you starred, with a snapshot                   |
+| `ml.history`| your last few searches, shown as chips                  |
+| `ml.prefs`  | last city, sort, query, distance, age and send mode     |
+| `ml.email`  | your email, so sign-in is pre-filled                    |
 
 ## How the data is read
 
@@ -116,16 +138,26 @@ refuses requests without the session cookies.
 Notes and limits, all measured:
 
 - A blank query browses the city feed; `/search` with no query renders nothing.
-- `sort=new` maps to `sortBy=creation_time_descend`, `sort=price` to
-  `price_ascend`. Those work; `radius`, `latitude` and `longitude` are ignored
-  by Facebook.
-- Unknown city slugs silently fall back to the account's home city, so the API
-  tries alias candidates (`New York` → `nyc`, `Los Angeles` → `la`) and reports
-  the city that actually came back. The chip in the app shows the resolved city.
-- Only the first page of results is in the HTML; there is no cursor to page
-  through without replaying GraphQL, which this app deliberately avoids.
+- `sortBy=creation_time_descend|price_ascend|price_descend|distance_ascend` all
+  work; `radius`, `latitude` and `longitude` are ignored by Facebook, so the
+  distance ring is computed here from the city's coordinates.
+- **Cities resolve to a page id.** An unrecognised slug does not error — it
+  silently serves the account's home feed, which is how `vancouver` ends up full
+  of Toronto. So every listing's `city_page.id` is cached (and a table of ~76
+  North American cities is baked in), the province-qualified slug
+  (`mississauga-on`) is tried when a name is unknown, and the numeric
+  `/marketplace/<id>/` path is used once known. Accents and boroughs are
+  normalised ("Montréal" → montreal, Queens → newyork).
+- Only 20–24 listings are in the document and there is no cursor to replay, so
+  paging is done by asking again with a different sort order, then from the
+  neighbouring city feeds inside your radius. That is why scrolling gets you
+  further than one page of the real site without any GraphQL.
+- Distance is city-level, the best Facebook exposes: listings carry the city, not
+  a storefront location. Unknown cities are left out of a radius rather than
+  silently passing the filter.
 - An item page is ~2.6 MB and takes about a second; responses are cached in
-  memory for three minutes.
+  memory for three minutes. Reading a Messenger thread drives a real browser,
+  so it takes ~10 s the first time and is cached for a minute after that.
 
 ## API
 
@@ -135,8 +167,10 @@ on *Send from app*. Pass the session as `x-fb-cookie` (or `?cookie=`).
 | endpoint                     | purpose                                  |
 | ---------------------------- | ---------------------------------------- |
 | `GET /api/health`            | liveness                                  |
-| `GET /api/search?q=&city=&sort=` | listings for a city                   |
-| `GET /api/item/:id`          | photos, description, seller for one listing |
+| `GET /api/search?q=&city=&sort=&radius=&age=&page=` | listings for a city |
+| `GET /api/item/:id`          | photos, description, seller, map for one listing |
+| `GET /api/thread?listingId=&sellerId=` | the Messenger conversation, if any |
+| `GET /api/cities?q=`         | city typeahead                            |
 | `GET /api/img?u=`            | image proxy with cookies                  |
 | `GET /api/session`           | session probe (user id, resolved city)    |
 | `POST /api/auth/start`       | email + password → `2FA` step             |

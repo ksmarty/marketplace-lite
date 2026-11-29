@@ -1,115 +1,90 @@
-import { imageUrl, type Session } from "../api";
-import type { HiddenEntry } from "../store";
-
-type Props = {
-  session: Session;
-  hidden: Record<string, HiddenEntry>;
-  viewedCount: number;
-  messagedCount: number;
-  onUnhide: (id: string) => void;
-  onClearViewed: () => void;
-  onSignOut: () => void;
-  onClose: () => void;
-  sendMode: "handoff" | "app";
-  onSendModeChange: (mode: "handoff" | "app") => void;
-};
+import { useState } from "react";
+import type { Session } from "../api";
+import type { LibraryKind } from "./LibrarySheet";
 
 export default function SettingsSheet({
   session,
-  hidden,
-  viewedCount,
-  messagedCount,
-  onUnhide,
+  counts,
+  sendMode,
+  onSendModeChange,
+  onOpenLibrary,
   onClearViewed,
   onSignOut,
   onClose,
-  sendMode,
-  onSendModeChange,
-}: Props) {
-  const hiddenEntries = Object.entries(hidden).sort((a, b) => b[1].at - a[1].at);
+}: {
+  session: Session;
+  counts: Record<LibraryKind, number>;
+  sendMode: "handoff" | "app";
+  onSendModeChange: (mode: "handoff" | "app") => void;
+  onOpenLibrary: (kind: LibraryKind) => void;
+  onClearViewed: () => void;
+  onSignOut: () => void;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const copyToken = async () => {
+    try {
+      await navigator.clipboard.writeText(session.cookie);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
-    <div className="settings" role="dialog" aria-modal="true">
+    <div className="settings">
       <div className="settings-head">
         <h2>You</h2>
-        <button className="close flat" onClick={onClose} aria-label="Close">
+        <button className="close" aria-label="Close" onClick={onClose}>
           ✕
         </button>
       </div>
-
       <div className="settings-scroll">
         <div className="stat-row">
-          <div className="stat">
-            <strong>{viewedCount}</strong>
-            <span>viewed</span>
-          </div>
-          <div className="stat">
-            <strong>{messagedCount}</strong>
-            <span>messaged</span>
-          </div>
-          <div className="stat">
-            <strong>{hiddenEntries.length}</strong>
-            <span>hidden</span>
-          </div>
+          {(["viewed", "messaged", "pinned", "hidden"] as LibraryKind[]).map((kind) => (
+            <button key={kind} className="stat" onClick={() => onOpenLibrary(kind)}>
+              <span className="stat-value">{counts[kind]}</span>
+              <span className="stat-label">{kind}</span>
+            </button>
+          ))}
         </div>
 
         <div className="row">
-          <div>
+          <div className="row-main">
             <div className="row-title">{session.name || "Facebook session"}</div>
-            <div className="muted small">
+            <div className="row-sub">
               {session.userId ? `ID ${session.userId}` : "Connected"}
               {session.city ? ` · ${session.city}` : ""}
             </div>
           </div>
+          <button className="ghost small" onClick={copyToken}>
+            {copied ? "Copied" : "Copy token"}
+          </button>
         </div>
 
-        <div className="section-title">Hidden listings</div>
-        {hiddenEntries.length === 0 ? (
-          <p className="muted small">None yet.</p>
-        ) : (
-          <ul className="hidden-list">
-            {hiddenEntries.map(([id, entry]) => (
-              <li key={id}>
-                {entry.image ? (
-                  <img src={imageUrl(entry.image) ?? ""} alt="" />
-                ) : (
-                  <div className="thumb-empty" />
-                )}
-                <div className="hidden-meta">
-                  <div className="row-title">{entry.title}</div>
-                  <div className="muted small">{entry.price ?? ""}</div>
-                </div>
-                <button className="ghost small" onClick={() => onUnhide(id)}>
-                  Unhide
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <div className="row">
-          <div>
-            <div className="row-title">Sending</div>
-            <div className="muted small">
-              {sendMode === "app"
-                ? "The server sends through Messenger for you."
-                : "Opens Messenger with the text copied."}
-            </div>
+        <div className="row column">
+          <div className="row-title">Sending</div>
+          <div className="segmented wide">
+            <button
+              className={sendMode === "handoff" ? "on" : ""}
+              onClick={() => onSendModeChange("handoff")}
+            >
+              Hand off
+            </button>
+            <button
+              className={sendMode === "app" ? "on" : ""}
+              onClick={() => onSendModeChange("app")}
+            >
+              Send from app
+            </button>
           </div>
-        </div>
-        <div className="segmented wide">
-          <button
-            className={sendMode === "handoff" ? "on" : ""}
-            onClick={() => onSendModeChange("handoff")}
-          >
-            Hand off
-          </button>
-          <button
-            className={sendMode === "app" ? "on" : ""}
-            onClick={() => onSendModeChange("app")}
-          >
-            Send from app
-          </button>
+          <div className="row-sub">
+            {sendMode === "handoff"
+              ? "Opens Messenger with the text copied."
+              : "The server sends through Messenger for you."}
+          </div>
         </div>
 
         <button className="ghost wide" onClick={onClearViewed}>
@@ -118,8 +93,9 @@ export default function SettingsSheet({
         <button className="ghost wide danger" onClick={onSignOut}>
           Sign out
         </button>
+
         <p className="fineprint">
-          Add to Home Screen from Safari’s share sheet to run it like an app.
+          Add to Home Screen from Safari's share sheet to run it like an app.
         </p>
       </div>
     </div>

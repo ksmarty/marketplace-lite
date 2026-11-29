@@ -1,37 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { api, type Card, type SearchResult } from "../api";
-import { useDebounced, type Prefs } from "../store";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type Area, type Card } from "../api";
+import { useDebounced, useSearchHistory, type Prefs, type Viewed } from "../store";
+import CitySheet from "./CitySheet";
 import ListingCard from "./ListingCard";
 
-const CITY_SUGGESTIONS = [
-  "Toronto",
-  "Vancouver",
-  "Hamilton",
-  "Ottawa",
-  "Montreal",
-  "Calgary",
-  "Edmonton",
-  "Winnipeg",
-  "New York",
-  "Los Angeles",
-  "San Francisco",
-  "Chicago",
-  "Boston",
-  "Seattle",
-  "Miami",
-  "Austin",
-];
+const RADII = [0, 5, 10, 25, 50, 100];
+const AGES = [0, 1, 3, 7, 30];
 
-type Props = {
-  cookie: string;
-  prefs: Prefs;
-  setPrefs: (patch: Partial<Prefs>) => void;
-  viewed: Record<string, number>;
-  messaged: Record<string, { at: number; sellerId: string | null }>;
-  hidden: Record<string, unknown>;
-  onOpen: (card: Card) => void;
-  onOpenSettings: () => void;
-};
+function radiusLabel(radius: number) {
+  return radius ? `${radius} km` : "Any distance";
+}
+
+function ageLabel(days: number) {
+  if (!days) return "Any time";
+  if (days === 1) return "1 day";
+  if (days <= 7) return `${days} days`;
+  return `${days} days`;
+}
 
 export default function SearchView({
   cookie,
@@ -40,46 +25,147 @@ export default function SearchView({
   viewed,
   messaged,
   hidden,
+  pinned,
   onOpen,
+  onPin,
+  onCardsChange,
   onOpenSettings,
-}: Props) {
-  const query = prefs.query;
-  const debouncedQuery = useDebounced(query, 400);
-  const [data, setData] = useState<SearchResult | null>(null);
+}: {
+  cookie: string;
+  prefs: Prefs;
+  setPrefs: (patch: Partial<Prefs>) => void;
+  viewed: Viewed;
+  messaged: Record<string, { at: number; sellerId: string | null }>;
+  hidden: Record<string, unknown>;
+  pinned: Record<string, unknown>;
+  onOpen: (card: Card) => void;
+  onPin: (card: Card) => void;
+  onCardsChange: (cards: Card[]) => void;
+  onOpenSettings: () => void;
+}) {
+  const [text, setText] = useState(prefs.query);
+  const debounced = useDebounced(text, 350);
+  const [items, setItems] = useState<Card[]>([]);
+  const [area, setArea] = useState<Area | null>(null);
+  const [page, setPage] = useState(0);
+  const [next, setNext] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editCity, setEditCity] = useState(false);
-  const [cityDraft, setCityDraft] = useState(prefs.city);
-  const requestId = useRef(0);
+  const [cityOpen, setCityOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const { history, remember } = useSearchHistory();
+  const token = useRef(0);
+  const sentinel = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const id = ++requestId.current;
+    setPrefs({ query: debounced });
+  }, [debounced, setPrefs]);
+
+  useEffect(() => {
+    const id = ++token.current;
     setLoading(true);
     setError(null);
+    setArea(null);
     api
-      .search(cookie, debouncedQuery, prefs.city, prefs.sort)
-      .then((res) => {
-        if (requestId.current !== id) return;
-        setData(res);
+      .search(cookie, {
+        q: debounced,
+        city: prefs.city,
+        sort: prefs.sort,
+        radius: prefs.radius,
+        age: prefs.ageDays,
+        page: 0,
       })
-      .catch((err: Error) => {
-        if (requestId.current !== id) return;
-        setError(err.message);
+      .then((result) => {
+        if (id !== token.current) return;
+        setItems(result.listings);
+        setArea(result.area);
+        setPage(0);
+        setNext(result.next);
+      })
+      .catch((err: unknown) => {
+        if (id !== token.current) return;
+        setItems([]);
+        setNext(false);
+        setError(err instanceof Error ? err.message : "Search failed.");
       })
       .finally(() => {
-        if (requestId.current === id) setLoading(false);
+        if (id === token.current) setLoading(false);
       });
-  }, [cookie, debouncedQuery, prefs.city, prefs.sort]);
+  }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays]);
 
-  const areaLabel = data?.area.city || prefs.city || "Area";
-  const listings = (data?.listings ?? []).filter((l) => !(l.id in hidden));
-  const hiddenCount = (data?.listings ?? []).length - listings.length;
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !next) return;
+    const id = token.current;
+    setLoadingMore(true);
+    try {
+      let cursor = page;
+      let more: boolean = next;
+      let added = 0;
+      // Some pages contribute nothing new (same listings, other sort order), so
+      // walk a couple of sources before giving up on this scroll.
+      for (let hop = 0; hop < 3 && more; hop += 1) {
+        const result = await api.search(cookie, {
+          q: debounced,
+          city: prefs.city,
+          sort: prefs.sort,
+          radius: prefs.radius,
+          age: prefs.ageDays,
+          page: cursor + 1,
+        });
+        if (id !== token.current) return;
+        cursor = result.page;
+        more = result.next;
+        setItems((cur) => {
+          const seen = new Set(cur.map((c) => c.id));
+          const fresh = result.listings.filter((c) => c.id && !seen.has(c.id));
+          added += fresh.length;
+          return fresh.length ? [...cur, ...fresh] : cur;
+        });
+        setPage(cursor);
+        setNext(more);
+        if (added > 0) break;
+      }
+    } catch {
+      /* keep what is on screen */
+    } finally {
+      if (id === token.current) setLoadingMore(false);
+    }
+  }, [
+    cookie,
+    debounced,
+    loading,
+    loadingMore,
+    next,
+    page,
+    prefs.city,
+    prefs.radius,
+    prefs.ageDays,
+    prefs.sort,
+  ]);
 
-  function applyCity(value: string) {
-    setPrefs({ city: value });
-    setCityDraft(value);
-    setEditCity(false);
-  }
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void loadMore();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loadMore]);
+
+  useEffect(() => {
+    onCardsChange(items);
+  }, [items, onCardsChange]);
+
+  const visible = items.filter((item) => !(item.id in hidden));
+  const hiddenCount = items.length - visible.length;
+  const city = area?.city || prefs.city || "Area";
+  const radiusIndex = Math.max(0, RADII.indexOf(prefs.radius));
+  const ageIndex = Math.max(0, AGES.indexOf(prefs.ageDays));
 
   return (
     <div className="search-view">
@@ -87,69 +173,77 @@ export default function SearchView({
         <div className="search-row">
           <input
             className="search-input"
-            value={query}
-            onChange={(e) => setPrefs({ query: e.target.value })}
-            placeholder="Search Marketplace"
             type="search"
-            autoCapitalize="none"
-            autoCorrect="off"
+            value={text}
+            placeholder="Search Marketplace"
             enterKeyHint="search"
+            onChange={(e) => setText(e.target.value)}
+            onFocus={() => setHistoryOpen(true)}
+            onBlur={() => window.setTimeout(() => setHistoryOpen(false), 150)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                remember(text);
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
           />
-          <button className="icon" onClick={onOpenSettings} aria-label="You">
-            ☰
+          <button className="icon" aria-label="You" onClick={onOpenSettings}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M4 7h16M4 12h16M4 17h16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
         </div>
+
         <div className="filters">
-          <button className="chip location" onClick={() => setEditCity((v) => !v)}>
-            {areaLabel}
-            <span className="caret">▾</span>
+          <button className="chip location" onClick={() => setCityOpen(true)}>
+            {city}
+            <span className="caret" />
           </button>
-          <div className="segmented">
+          <button
+            className={`chip${prefs.radius ? " on" : ""}`}
+            onClick={() => setPrefs({ radius: RADII[(radiusIndex + 1) % RADII.length] })}
+          >
+            {radiusLabel(prefs.radius)}
+          </button>
+          <button
+            className={`chip${prefs.ageDays ? " on" : ""}`}
+            onClick={() => setPrefs({ ageDays: AGES[(ageIndex + 1) % AGES.length] })}
+          >
+            {ageLabel(prefs.ageDays)}
+          </button>
+          {debounced ? (
             <button
-              className={prefs.sort === "new" ? "on" : ""}
-              onClick={() => setPrefs({ sort: "new" })}
+              className={`chip${prefs.sort === "price" ? " on" : ""}`}
+              onClick={() => setPrefs({ sort: prefs.sort === "price" ? "new" : "price" })}
             >
-              New
+              {prefs.sort === "price" ? "Cheapest" : "Newest"}
             </button>
-            <button
-              className={prefs.sort === "price" ? "on" : ""}
-              onClick={() => setPrefs({ sort: "price" })}
-            >
-              Cheap
-            </button>
-          </div>
+          ) : null}
           {loading ? <span className="spinner" /> : null}
         </div>
 
-        {editCity ? (
-          <div className="city-editor">
-            <div className="city-input-row">
-              <input
-                value={cityDraft}
-                onChange={(e) => setCityDraft(e.target.value)}
-                placeholder="City or region id"
-                autoCapitalize="words"
-                autoCorrect="off"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") applyCity(cityDraft.trim());
+        {historyOpen && history.length ? (
+          <div className="history">
+            {history.map((term) => (
+              <button
+                key={term}
+                className="chip"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setText(term);
+                  remember(term);
+                  setHistoryOpen(false);
                 }}
-                autoFocus
-              />
-              <button className="primary small" onClick={() => applyCity(cityDraft.trim())}>
-                Go
+              >
+                {term}
               </button>
-            </div>
-            <div className="city-suggestions">
-              {CITY_SUGGESTIONS.filter((c) =>
-                cityDraft ? c.toLowerCase().includes(cityDraft.toLowerCase()) : true,
-              )
-                .slice(0, 8)
-                .map((c) => (
-                  <button key={c} className="chip" onClick={() => applyCity(c)}>
-                    {c}
-                  </button>
-                ))}
-            </div>
+            ))}
           </div>
         ) : null}
       </header>
@@ -158,59 +252,63 @@ export default function SearchView({
         {error ? (
           <div className="notice">
             <p>{error}</p>
-            <button
-              className="ghost small"
-              onClick={() => setPrefs({ city: prefs.city })}
-            >
+            <button className="ghost small" onClick={() => setPrefs({ city: prefs.city })}>
               Retry
             </button>
           </div>
         ) : null}
 
-        {loading && !listings.length ? (
-          <div className="grid">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div className="card skeleton" key={i}>
-                <div className="thumb" />
-                <div className="meta">
-                  <div className="bar short" />
-                  <div className="bar" />
-                </div>
-              </div>
-            ))}
+        {!error ? (
+          <div className="result-meta">
+            <span>
+              {visible.length}
+              {loadingMore ? "+" : ""} listings
+            </span>
+            {hiddenCount > 0 ? <span>{hiddenCount} hidden</span> : null}
           </div>
-        ) : listings.length ? (
-          <>
-            <div className="result-meta">
-              <span>
-                {listings.length} {listings.length === 1 ? "listing" : "listings"}
-              </span>
-              {hiddenCount > 0 ? <span className="muted">{hiddenCount} hidden</span> : null}
-            </div>
-            <div className="grid">
-              {listings.map((card, i) => (
+        ) : null}
+
+        <div className="grid">
+          {loading
+            ? Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="card skeleton" style={{ animationDelay: `${i * 60}ms` }}>
+                  <div className="thumb" />
+                  <div className="meta">
+                    <div className="bar w40" />
+                    <div className="bar" />
+                    <div className="bar w60" />
+                  </div>
+                </div>
+              ))
+            : visible.map((card, index) => (
                 <ListingCard
                   key={card.id}
-                  index={i}
                   card={card}
-                  viewed={!!viewed[card.id]}
-                  messaged={!!messaged[card.id]}
+                  index={index}
+                  viewed={Boolean(viewed[card.id])}
+                  messaged={Boolean(messaged[card.id])}
+                  pinned={Boolean(pinned[card.id])}
                   onOpen={() => onOpen(card)}
+                  onPin={() => onPin(card)}
                 />
               ))}
-            </div>
-          </>
-        ) : (
-          !loading && (
-            <div className="notice">
-              <p>Nothing here.</p>
-              <p className="muted small">
-                Try a broader search, or switch the area to a bigger city.
-              </p>
-            </div>
-          )
-        )}
+        </div>
+
+        {!loading && !error && visible.length === 0 ? (
+          <div className="notice">Nothing here. Try a broader search or a bigger area.</div>
+        ) : null}
+
+        <div ref={sentinel} className="sentinel" />
+        {loadingMore ? <div className="loading-more">Loading more…</div> : null}
       </main>
+
+      {cityOpen ? (
+        <CitySheet
+          current={prefs.city || area?.city || "Toronto"}
+          onClose={() => setCityOpen(false)}
+          onPick={(nextCity) => setPrefs({ city: nextCity })}
+        />
+      ) : null}
     </div>
   );
 }
