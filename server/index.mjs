@@ -1,0 +1,191 @@
+import express from "express";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { submitCode, startLogin, shutdown } from "./auth.mjs";
+import { fetchImage, item, search, sessionInfo } from "./fb.mjs";
+import { sendMessage } from "./messenger.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+const PORT = Number(process.env.PORT || 8787);
+
+app.use(express.json({ limit: "256kb" }));
+
+function cookieOf(req) {
+  const raw =
+    req.get("x-fb-cookie") ||
+    (typeof req.query.cookie === "string" ? req.query.cookie : "") ||
+    "";
+  return normalizeCookie(raw);
+}
+
+export function normalizeCookie(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  // JSON forms: [{name, value}] or { c_user: "1", xs: "2" }
+  if (raw.startsWith("[") || raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((c) => c && c.name && c.value !== undefined)
+          .map((c) => `${c.name}=${c.value}`)
+          .join("; ");
+      }
+      return Object.entries(parsed)
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+    } catch {
+      return "";
+    }
+  }
+  const cleaned = raw.replace(/^cookie:\s*/i, "");
+  if (!cleaned.includes("=")) return "";
+  return cleaned;
+}
+
+function fail(res, err) {
+  const status = err?.status && Number.isInteger(err.status) ? err.status : 502;
+  res.status(status).json({ error: err?.message || "request failed" });
+}
+
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, service: "marketplace-lite", time: Date.now() });
+});
+
+app.post("/api/auth/start", async (req, res) => {
+  try {
+    const { email, password } = req.body ?? {};
+    const result = await startLogin(String(email || ""), String(password || ""));
+    res.json(result);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.post("/api/auth/code", async (req, res) => {
+  try {
+    const { id, code } = req.body ?? {};
+    const result = await submitCode(String(id || ""), String(code || ""));
+    res.json(result);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.post("/api/auth/import", async (req, res) => {
+  try {
+    const cookie = normalizeCookie(req.body?.cookie);
+    if (!cookie.includes("c_user=") || !cookie.includes("xs=")) {
+      return res
+        .status(400)
+        .json({ error: "need at least c_user and xs cookies" });
+    }
+    const info = await sessionInfo(cookie);
+    if (!info.ok) {
+      return res.status(401).json({ error: "that session looks signed out" });
+    }
+    res.json({ ...info, cookie });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.get("/api/session", async (req, res) => {
+  try {
+    const cookie = cookieOf(req);
+    if (!cookie) return res.status(401).json({ error: "not signed in" });
+    const info = await sessionInfo(cookie);
+    if (!info.ok) return res.status(401).json({ error: "session expired" });
+    res.json(info);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.get("/api/search", async (req, res) => {
+  try {
+    const cookie = cookieOf(req);
+    if (!cookie) return res.status(401).json({ error: "not signed in" });
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 120) : "";
+    const city = typeof req.query.city === "string" ? req.query.city.slice(0, 80) : "";
+    const sort = req.query.sort === "price" ? "price_ascend" : "creation_time_descend";
+    const result = await search({ city, query: q, sort, cookie });
+    res.json(result);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.get("/api/item/:id", async (req, res) => {
+  try {
+    const cookie = cookieOf(req);
+    if (!cookie) return res.status(401).json({ error: "not signed in" });
+    res.json(await item(req.params.id, cookie));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// Sends a message to a seller. Only reachable when the user turns on
+// "Send from the app" in settings; nothing else in this server writes.
+app.post("/api/message", async (req, res) => {
+  try {
+    const cookie = cookieOf(req);
+    if (!cookie) return res.status(401).json({ error: "not signed in" });
+    const sellerId = String(req.body?.sellerId || "");
+    const listingId = String(req.body?.listingId || "");
+    const text = String(req.body?.text || "");
+    if (text.length > 2000) {
+      return res.status(400).json({ error: "message is too long" });
+    }
+    res.json(await sendMessage({ cookie, sellerId, listingId, text }));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.get("/api/img", async (req, res) => {
+  try {
+    const url = typeof req.query.u === "string" ? req.query.u : "";    if (!url) return res.status(400).end();
+    const img = await fetchImage(url, cookieOf(req));
+    res.setHeader("content-type", img.contentType);
+    res.setHeader("cache-control", "private, max-age=86400");
+    res.send(img.body);
+  } catch (err) {
+    res.status(err?.status || 502).end();
+  }
+});
+
+const dist = path.join(__dirname, "..", "dist");
+if (fs.existsSync(dist)) {
+  app.use(
+    express.static(dist, {
+      index: false,
+      maxAge: "1h",
+      setHeaders(res, filePath) {
+        // The shell and the worker must always be revalidated or iOS keeps an
+        // old build pinned in the home screen forever.
+        if (/(index\.html|sw\.js|manifest\.webmanifest)$/.test(filePath)) {
+          res.setHeader("Cache-Control", "no-cache");
+        }
+      },
+    }),
+  );
+  app.get("*", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(dist, "index.html"));
+  });
+}
+
+const server = app.listen(PORT, "0.0.0.0", () => {
+  console.log(`api listening on http://127.0.0.1:${PORT}`);
+});
+
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, async () => {
+    await shutdown();
+    server.close(() => process.exit(0));
+  });
+}
