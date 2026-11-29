@@ -6,6 +6,10 @@ services:
     # Building this checkout instead? Comment out `image:` above and uncomment:
     # build: .
     restart: unless-stopped
+    init: true
+    # Chromium renders pages in shared memory; the default 64 MB is enough to
+    # make it crash mid-page. 1 GB is the usual fix.
+    shm_size: "1gb"
     environment:
       PORT: "8787"
     ports:

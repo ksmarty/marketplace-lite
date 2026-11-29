@@ -63,17 +63,30 @@ export async function sendMessage({ cookie, sellerId, listingId, text }) {
 
   // A dedicated browser: a shared instance can sit throttled in the background
   // and then Facebook never hydrates the seller panel we need to click.
-  const b = await chromium.launch({
-    executablePath:
-      process.env.CHROMIUM_PATH ||
-      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-      "/usr/bin/chromium",
-    args: [
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-blink-features=AutomationControlled",
-    ],
-  });
+  const b = await chromium
+    .launch({
+      executablePath:
+        process.env.CHROMIUM_PATH ||
+        process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+        "/usr/bin/chromium",
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-blink-features=AutomationControlled",
+      ],
+    })
+    .catch((err) => {
+      const raw = String(err?.message || err);
+      const wrapped = new Error(
+        /Target page, context or browser has been closed|browserType\.launch|ENOENT|EACCES/.test(raw)
+          ? "The headless browser could not start on this server, so nothing was sent. Check the container's HOME directory is writable, or use the Messenger hand-off instead."
+          : raw,
+      );
+      wrapped.status = 503;
+      wrapped.cause = raw;
+      throw wrapped;
+    });
   const context = await b.newContext({
     userAgent: DESKTOP_UA,
     viewport: { width: 1280, height: 900 },

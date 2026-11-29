@@ -48,7 +48,10 @@ docker compose up -d --build market
 ```
 
 The image bundles Chromium, so email/password sign-in works inside the
-container too. To install it on the iPhone, iOS needs an `https://` origin:
+container too. Chromium needs a writable `HOME` (the image sets it to
+`/home/app`) and a reasonable `/dev/shm` — the compose file gives it 1 GB via
+`shm_size`; if the browser cannot start, sign-in falls back to cookie import.
+To install it on the iPhone, iOS needs an `https://` origin:
 either set `MARKET_HOST` to a domain that points at the box and add the bundled
 Caddy service (`MARKET_HOST=m.example.com docker compose up -d`), or skip the
 domain and use `tailscale serve https / http://127.0.0.1:8787`.

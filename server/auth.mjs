@@ -43,12 +43,25 @@ export async function browser() {
         args: [
           "--no-sandbox",
           "--disable-dev-shm-usage",
+          "--disable-gpu",
           "--disable-blink-features=AutomationControlled",
         ],
       })
       .catch((err) => {
         browserPromise = null;
-        throw err;
+        const raw = String(err?.message || err);
+        // The most common container failure is a HOME directory that does not
+        // exist (or /dev/shm being too small), which chromium reports as a bare
+        // "browser has been closed". Say what is actually wrong.
+        const friendly = /Target page, context or browser has been closed|browserType\.launch|ENOENT|EACCES/.test(
+          raw,
+        )
+          ? "The headless browser could not start on this server (this is a container problem, not your password). Use “Use session cookies instead” to sign in, or run the container with HOME set to a writable directory."
+          : raw;
+        const wrapped = new Error(friendly);
+        wrapped.status = 503;
+        wrapped.cause = raw;
+        throw wrapped;
       });
   }
   return browserPromise;
