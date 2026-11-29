@@ -23,26 +23,35 @@ For development with hot reload: `npm run dev` (API on :8787, Vite on :5173,
 
 ## Run in Docker
 
-Every push to `main` publishes a versioned image, so the usual install is a pull
-rather than a build:
+Every push to `main` publishes an image, so the install is a pull, not a build.
+Drop this in `docker-compose.yml` and run `docker compose up -d`:
 
-```bash
-docker run -d --name market -p 8787:8787 ghcr.io/ksmarty/marketplace-lite:latest
+```yaml
+services:
+  market:
+    image: ghcr.io/ksmarty/marketplace-lite:latest
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
 ```
 
-Or build it yourself:
+App on `http://<host>:8787`. Pin a version (`:1.0`, `:1.0.1`) instead of
+`:latest` if you would rather upgrade deliberately. Images are `linux/amd64`
+only and, if you fork and push your own, are private by default — `docker login
+ghcr.io` with a `read:packages` token first.
+
+Building from source instead — comment out `image:` in `docker-compose.yml`,
+uncomment `build: .`, then:
 
 ```bash
-docker compose up -d --build market      # app on http://<host>:8787
+docker compose up -d --build market
 ```
-
-Images are `linux/amd64` only.
 
 The image bundles Chromium, so email/password sign-in works inside the
 container too. To install it on the iPhone, iOS needs an `https://` origin:
-either set `MARKET_HOST` to a domain that points at the box and start the
-bundled Caddy service (`MARKET_HOST=m.example.com docker compose up -d`), or
-skip the domain and use `tailscale serve https / http://127.0.0.1:8787`.
+either set `MARKET_HOST` to a domain that points at the box and add the bundled
+Caddy service (`MARKET_HOST=m.example.com docker compose up -d`), or skip the
+domain and use `tailscale serve https / http://127.0.0.1:8787`.
 Then open the URL in Safari and use Share → Add to Home Screen.
 
 ## Sign in
@@ -144,3 +153,8 @@ That publishes:
 
 - `ghcr.io/ksmarty/marketplace-lite:X.Y.Z`, `:X.Y` and `:latest`
 - a GitHub Release whose body is the tag annotation
+
+## License
+
+MIT — see [LICENSE](LICENSE). Not affiliated with, endorsed by or supported by
+Meta. Use it on your own account and mind Facebook's terms.

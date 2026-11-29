@@ -1,7 +1,10 @@
 services:
   market:
-    build: .
-    image: marketplace-lite
+    # Published by .github/workflows/docker-publish.yml on every push to main.
+    # Pin a version (:1.0, :1.0.1) to upgrade deliberately instead of :latest.
+    image: ghcr.io/ksmarty/marketplace-lite:latest
+    # Building this checkout instead? Comment out `image:` above and uncomment:
+    # build: .
     restart: unless-stopped
     environment:
       PORT: "8787"
