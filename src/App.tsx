@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Card } from "./api";
+import ChallengeSheet from "./components/ChallengeSheet";
 import DetailSheet from "./components/DetailSheet";
 import LibrarySheet, { type LibraryKind } from "./components/LibrarySheet";
 import Login from "./components/Login";
@@ -16,7 +17,8 @@ import {
 type Overlay =
   | { kind: "detail"; card: Card }
   | { kind: "settings" }
-  | { kind: "library"; lib: LibraryKind };
+  | { kind: "library"; lib: LibraryKind }
+  | { kind: "challenge" };
 
 export default function App() {
   const { session, setSession } = useSession();
@@ -140,6 +142,7 @@ export default function App() {
         onPin={pin}
         onCardsChange={setCards}
         onOpenSettings={() => push({ kind: "settings" })}
+        onOpenChallenge={() => push({ kind: "challenge" })}
         onSignIn={() => {
           setSession(null);
           setStack([]);
@@ -166,6 +169,18 @@ export default function App() {
         />
       ) : null}
 
+      {top?.kind === "challenge" ? (
+        <ChallengeSheet
+          cookie={cookie}
+          onClose={pop}
+          onSolved={(next) => {
+            // The challenge usually refreshes the session cookies, so keep what
+            // the browser ended up with instead of the header we started from.
+            setSession({ ...session, cookie: next });
+          }}
+        />
+      ) : null}
+
       {top?.kind === "library" ? (
         <LibrarySheet
           kind={top.lib}
@@ -183,6 +198,7 @@ export default function App() {
           sendMode={prefs.sendMode}
           onSendModeChange={(mode) => setPrefs({ sendMode: mode })}
           onOpenLibrary={(lib) => setStack((cur) => [...cur.slice(0, -1), { kind: "library", lib }])}
+          onOpenChallenge={() => setStack((cur) => [...cur.slice(0, -1), { kind: "challenge" }])}
           onClearViewed={listing.clearViewed}
           onSignOut={() => {
             setSession(null);

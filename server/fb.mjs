@@ -82,6 +82,17 @@ function markBlocked() {
   blockedUntil = Date.now() + COOLDOWN_MS;
 }
 
+/**
+ * Called when a human has dealt with the security check by hand (see
+ * server/challenge.mjs): the pause exists to keep the app off Facebook's radar,
+ * and once the check is gone there is nothing left to wait for.
+ */
+export function clearBlock() {
+  blockedUntil = 0;
+  browserFirstUntil = 0;
+  lastAt = 0;
+}
+
 // The fetch path is a hundredth of the cost of a browser, so it goes first.
 // When Facebook answers it with a checkpoint, the same URL is retried in the
 // shared browser: a real renderer with a real TLS fingerprint is a different

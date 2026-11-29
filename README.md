@@ -32,11 +32,13 @@ yourself, and only if you switch that on.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
 - If Facebook answers with a security check (it does this to IPs that request a
-  lot in a short time), the app says so, pauses for 20 minutes and counts the
-  wait down instead of hammering. Requests are one at a time, at least 2.5 s
-  apart, and pages are cached for 10 minutes, so ordinary browsing stays well
-  under the limit.
-- The Settings sheet shows the version you are running.
+  lot in a short time), the app says so and offers two buttons: *Handle the
+  check*, which shows you the page Facebook is showing the server so you can tap
+  through it yourself, and *Skip the wait*, which clears the pause and asks
+  again. Requests are one at a time, at least 2.5 s apart, and pages are cached
+  for 10 minutes, so ordinary browsing stays well under the limit.
+- The Settings sheet shows the version you are running, and has a *Security
+  check* row that opens the same screen at any time.
 
 ## Run
 
@@ -124,13 +126,28 @@ tools expect, and *Import token* takes one back.
 Facebook sometimes answers Marketplace with *"We suspect automated behavior on
 your account"* and redirects everything to `/checkpoint/`. That is not a login
 problem and a different password or a generated 2FA code does not clear it — it
-is a flag on the account/IP pair, usually from a burst of requests. What helps:
+is a flag on the account/IP pair, usually from a burst of requests.
 
-- Let it clear (minutes to hours), then retry; do not keep retrying fast.
-- Open facebook.com in your own browser on the same account and follow whatever
-  it asks for there.
-- Run the container on a normal home connection rather than a datacenter IP;
-  those are flagged far more often.
+The app does not just wait. The notice in the results area has two buttons:
+
+- **Handle the check** — the server's own browser opens the challenge and the
+  app streams a screenshot of it into a sheet. Tap the picture to click where
+  you tapped, type into the box if the page asks for something, and press
+  **Check** when you are done. If the page is a simple "we noticed unusual
+  activity" prompt, **Solve it for me** presses the obvious button (Dismiss,
+  Continue, OK…) for you. When the check is gone the app stores the refreshed
+  cookie and reloads the listings by itself.
+- **Skip the wait** — clears the pause and asks Facebook right away, for when
+  you have already dealt with the prompt somewhere else.
+
+One challenge session at a time; it expires after fifteen minutes of disuse.
+Nothing is ever sent to Facebook on your behalf from that page except the taps
+you make there.
+
+Other things that help: let it clear (minutes to hours) and do not keep
+retrying fast; open facebook.com in your own browser on the same account; run
+the container on a normal home connection rather than a datacenter IP, which is
+flagged far more often.
 
 ## Install on iPhone
 
@@ -226,6 +243,14 @@ on *Send from app*. Pass the session as `x-fb-cookie` (or `?cookie=`).
 | `POST /api/auth/code`        | 2FA code → cookies                        |
 | `POST /api/auth/import`      | cookie header → validated session         |
 | `POST /api/message`          | send `{sellerId, listingId, text}` (opt-in) |
+| `POST /api/challenge/open`   | open the security-check page in the browser |
+| `GET /api/challenge/:id`     | what that page looks like right now        |
+| `GET /api/challenge/:id/shot.png` | screenshot of it, for tapping        |
+| `POST /api/challenge/:id/input` | replay a tap / keystroke / scroll      |
+| `POST /api/challenge/:id/auto` | press the obvious button                |
+| `POST /api/challenge/:id/check` | did it clear? returns the fresh cookie |
+| `DELETE /api/challenge/:id`  | close it                                  |
+| `POST /api/retry`            | clear the pause and ask Facebook again    |
 
 ## Releases
 

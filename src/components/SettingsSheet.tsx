@@ -8,6 +8,7 @@ export default function SettingsSheet({
   sendMode,
   onSendModeChange,
   onOpenLibrary,
+  onOpenChallenge,
   onClearViewed,
   onSignOut,
   onClose,
@@ -17,6 +18,7 @@ export default function SettingsSheet({
   sendMode: "handoff" | "app";
   onSendModeChange: (mode: "handoff" | "app") => void;
   onOpenLibrary: (kind: LibraryKind) => void;
+  onOpenChallenge: () => void;
   onClearViewed: () => void;
   onSignOut: () => void;
   onClose: () => void;
@@ -87,6 +89,9 @@ export default function SettingsSheet({
           </div>
         </div>
 
+        <button className="ghost wide" onClick={onOpenChallenge}>
+          Security check
+        </button>
         <button className="ghost wide" onClick={onClearViewed}>
           Clear viewed history
         </button>

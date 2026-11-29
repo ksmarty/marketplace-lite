@@ -33,6 +33,7 @@ export default function SearchView({
   onCardsChange,
   onOpenSettings,
   onSignIn,
+  onOpenChallenge,
 }: {
   cookie: string;
   prefs: Prefs;
@@ -46,6 +47,7 @@ export default function SearchView({
   onCardsChange: (cards: Card[]) => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
+  onOpenChallenge: () => void;
 }) {
   const [text, setText] = useState(prefs.query);
   const debounced = useDebounced(text, 350);
@@ -294,15 +296,36 @@ export default function SearchView({
         {error && !sessionDead ? (
           <div className="notice">
             <p>{error}</p>
-            <button
-              className="ghost small"
-              disabled={waitSeconds > 0}
-              onClick={() => setNonce((n) => n + 1)}
-            >
-              {waitSeconds > 0
-                ? `Retry in ${Math.floor(waitSeconds / 60)}:${String(waitSeconds % 60).padStart(2, "0")}`
-                : "Retry"}
-            </button>
+            {pausedUntil ? (
+              <>
+                <button className="primary small" onClick={onOpenChallenge}>
+                  Handle the check
+                </button>
+                <button
+                  className="ghost small"
+                  onClick={() => {
+                    setPausedUntil(null);
+                    api.retry()
+                      .catch(() => {})
+                      .finally(() => setNonce((n) => n + 1));
+                  }}
+                >
+                  {waitSeconds > 0
+                    ? `Skip the wait (${Math.ceil(waitSeconds / 60)} min)`
+                    : "Retry"}
+                </button>
+              </>
+            ) : (
+              <button
+                className="ghost small"
+                disabled={waitSeconds > 0}
+                onClick={() => setNonce((n) => n + 1)}
+              >
+                {waitSeconds > 0
+                  ? `Retry in ${Math.floor(waitSeconds / 60)}:${String(waitSeconds % 60).padStart(2, "0")}`
+                  : "Retry"}
+              </button>
+            )}
           </div>
         ) : null}
 

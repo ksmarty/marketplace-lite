@@ -3,9 +3,18 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { submitCode, startLogin, shutdown } from "./auth.mjs";
-import { citySuggestions, fetchImage, item, search, sessionInfo } from "./fb.mjs";
+import { citySuggestions, clearBlock, fetchImage, item, search, sessionInfo } from "./fb.mjs";
 import { readThread, sendMessage } from "./messenger.mjs";
 import { browserState } from "./browser.mjs";
+import {
+  autoSolve,
+  checkChallenge,
+  closeChallenge,
+  interact,
+  openChallenge,
+  peek,
+  snapshot,
+} from "./challenge.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -197,6 +206,82 @@ app.get("/api/img", async (req, res) => {
   } catch (err) {
     res.status(err?.status || 502).end();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Security check, handled by hand: the container shows the page, the person
+// taps on it. See server/challenge.mjs for why this exists.
+// ---------------------------------------------------------------------------
+app.post("/api/challenge/open", async (req, res) => {
+  try {
+    const cookie = typeof req.body?.cookie === "string" ? req.body.cookie : cookieOf(req);
+    res.json({ ok: true, page: await openChallenge(cookie) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.get("/api/challenge/:id", async (req, res) => {
+  try {
+    const page = await peek(req.params.id);
+    if (!page) return res.status(404).json({ error: "That check is no longer open." });
+    res.json({ ok: true, page });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.get("/api/challenge/:id/shot.png", async (req, res) => {
+  const shot = await snapshot(req.params.id).catch(() => null);
+  if (!shot) return res.status(404).end();
+  res.setHeader("content-type", "image/png");
+  res.setHeader("cache-control", "no-store");
+  res.send(shot);
+});
+
+app.post("/api/challenge/:id/input", async (req, res) => {
+  try {
+    const page = await interact(req.params.id, req.body ?? {});
+    if (!page) return res.status(404).json({ error: "That check is no longer open." });
+    res.json({ ok: true, page });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.post("/api/challenge/:id/auto", async (req, res) => {
+  try {
+    const page = await autoSolve(req.params.id);
+    if (!page) return res.status(404).json({ error: "That check is no longer open." });
+    res.json({ ok: true, page });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.post("/api/challenge/:id/check", async (req, res) => {
+  try {
+    const result = await checkChallenge(req.params.id);
+    if (!result) return res.status(404).json({ error: "That check is no longer open." });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.delete("/api/challenge/:id", async (req, res) => {
+  try {
+    res.json({ ok: true, ...(await closeChallenge(req.params.id)) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// "I dealt with it, stop waiting": drop the pause and let the next search speak
+// for itself.
+app.post("/api/retry", (_req, res) => {
+  clearBlock();
+  res.json({ ok: true });
 });
 
 const dist = path.join(__dirname, "..", "dist");

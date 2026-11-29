@@ -586,6 +586,12 @@ img {
   margin: 0 0 8px;
 }
 
+/* Buttons inside a notice ("Handle the check" / "Skip the wait"): even spacing
+   whether they sit side by side or wrap onto their own line. */
+.notice button {
+  margin: 4px;
+}
+
 @keyframes shimmer {
   to {
     background-position: -120% 0;
@@ -1385,4 +1391,49 @@ img {
 
 .viewer-dots span.on {
   background: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   Security check sheet: the server's page, rendered as a picture we can tap.
+   --------------------------------------------------------------------------- */
+.shot-wrap {
+  margin: 2px 0 12px;
+}
+
+.shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: #fff;
+  touch-action: manipulation;
+}
+
+.shot.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  background: var(--surface-2);
+}
+
+.shot-type {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.shot-type .search-input {
+  flex: 1;
+}
+
+.shot-tools {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.shot-tools > button {
+  flex: 1;
 }

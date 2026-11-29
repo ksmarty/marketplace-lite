@@ -174,6 +174,69 @@ export const api = {
       { method: "POST", body: JSON.stringify({ cookie }) },
     );
   },
+  /**
+   * The security check, handled by hand: the container keeps the page open and
+   * these calls hand us a picture of it and put our taps back into it.
+   */
+  challenge: {
+    open(cookie: string) {
+      return request<{ ok: boolean; page: ChallengePage }>("/api/challenge/open", {
+        method: "POST",
+        body: JSON.stringify({ cookie }),
+      });
+    },
+    input(id: string, payload: ChallengeInput) {
+      return request<{ ok: boolean; page: ChallengePage }>(
+        `/api/challenge/${id}/input`,
+        { method: "POST", body: JSON.stringify(payload) },
+      );
+    },
+    auto(id: string) {
+      return request<{ ok: boolean; page: ChallengePage }>(`/api/challenge/${id}/auto`, {
+        method: "POST",
+      });
+    },
+    check(id: string) {
+      return request<{
+        ok: boolean;
+        cleared: boolean;
+        listings: number;
+        cookie: string;
+        page: ChallengePage;
+      }>(
+        `/api/challenge/${id}/check`,
+        { method: "POST" },
+      );
+    },
+    close(id: string) {
+      return request<{ ok: boolean; closed: boolean }>(`/api/challenge/${id}`, {
+        method: "DELETE",
+      });
+    },
+  },
+  /** Stop the pause without waiting it out. */
+  retry() {
+    return request<{ ok: boolean }>("/api/retry", { method: "POST" });
+  },
+};
+
+export type ChallengePage = {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  checkpoint: boolean;
+  title: string;
+  text: string;
+  buttons: string[];
+  pressed?: string[];
+};
+
+export type ChallengeInput = {
+  kind: "click" | "type" | "key" | "scroll";
+  x?: number;
+  y?: number;
+  text?: string;
 };
 
 /** True when Facebook is asking for a security check and asked the app to wait. */
@@ -192,4 +255,9 @@ export function isSessionError(err: unknown) {
 export function imageUrl(url: string | null | undefined) {
   if (!url) return null;
   return withBase(`/api/img?u=${encodeURIComponent(url)}`);
+}
+
+/** Picture of the page the container is holding, cache-busted per redraw. */
+export function challengeShot(id: string, tick: number) {
+  return withBase(`/api/challenge/${id}/shot.png?t=${tick}`);
 }
