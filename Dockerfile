@@ -12,19 +12,37 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8787 \
-    CHROMIUM_PATH=/usr/bin/chromium \
-    HOME=/home/app
+    HOME=/home/app \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/pw
 
-# One Chromium, one service. It is used for the email/password sign-in (Facebook
+# One browser, one service. It is used for the email/password sign-in (Facebook
 # needs a real browser for 2FA), for reading a Messenger thread, and as the
 # fallback used to read Marketplace pages when a plain fetch is challenged.
-# scripts/browser-smoke.mjs proves it starts as the runtime user at build time.
+#
+# This is Playwright's own chromium headless shell rather than Debian's
+# `chromium` package: the distro package drags in GTK, every font set and a
+# pile of libraries the headless build never opens, which took the image to
+# ~970 MB. The headless shell plus the libraries below lands around half that.
+# server/browser.mjs finds it under PLAYWRIGHT_BROWSERS_PATH on its own.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates fonts-liberation \
+      libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 \
+      libcups2 libcurl4 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 \
+      libnspr4 libnss3 libpango-1.0-0 libudev1 libvulkan1 libx11-6 libxcb1 \
+      libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+
+# --only-shell downloads the headless build only (no full Chromium, no
+# Firefox/WebKit). The extra locales are dead weight in a container.
+RUN npx playwright-core install --only-shell chromium \
+ && rm -rf "$PLAYWRIGHT_BROWSERS_PATH"/ffmpeg-* \
+ && find "$PLAYWRIGHT_BROWSERS_PATH" -path "*/locales/*" -type f \
+      ! -name "en-US.pak" ! -name "en-GB.pak" -delete \
+ && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
 
 COPY server ./server
 COPY scripts ./scripts

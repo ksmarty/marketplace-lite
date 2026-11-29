@@ -8,6 +8,8 @@
 // keeps the deployment one service, one binary.
 
 import chromiumPkg from "playwright-core";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const { chromium } = chromiumPkg;
 
@@ -19,12 +21,35 @@ export const DESKTOP_UA =
 // much; the next job simply pays the ~2 s start again.
 const IDLE_MS = Math.max(0, Number(process.env.BROWSER_IDLE_MS ?? 5 * 60 * 1000)) || 0;
 
+// Playwright's own build, when the image ships it instead of the distro's
+// chromium package. `npx playwright-core install --only-shell chromium` drops
+// chromium_headless_shell-<build>/chrome-headless-shell-linux64/chrome-headless-shell
+// under PLAYWRIGHT_BROWSERS_PATH; the build number changes with every Playwright
+// release, so find it rather than hard-code it.
+function bundledShell(root) {
+  let builds = [];
+  try {
+    builds = readdirSync(root).filter((name) => name.startsWith("chromium_headless_shell"));
+  } catch {
+    return null;
+  }
+  for (const build of builds) {
+    for (const dir of ["chrome-headless-shell-linux64", "chrome-linux"]) {
+      for (const bin of ["chrome-headless-shell", "headless_shell"]) {
+        const path = join(root, build, dir, bin);
+        if (existsSync(path)) return path;
+      }
+    }
+  }
+  return null;
+}
+
 function chromiumPath() {
-  return (
-    process.env.CHROMIUM_PATH ||
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-    "/usr/bin/chromium"
-  );
+  const explicit = process.env.CHROMIUM_PATH || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (explicit) return explicit;
+  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  const found = root ? bundledShell(root) : null;
+  return found || "/usr/bin/chromium";
 }
 
 let browserPromise = null;

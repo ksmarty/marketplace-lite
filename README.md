@@ -75,11 +75,15 @@ uncomment `build: .`, then:
 docker compose up -d --build market
 ```
 
-The image bundles Chromium, so email/password sign-in works inside the
-container too, and there is still only one service. Chromium needs a writable
+The image bundles a browser — Playwright's chromium **headless shell**, not the
+distro's full `chromium` package — so email/password sign-in works inside the
+container too, and there is still only one service. That choice is about size:
+the headless build needs no GTK, no window manager and almost no fonts, and it
+takes the image from roughly 970 MB to 570 MB. The browser needs a writable
 `HOME` (the image sets it to `/home/app`) and a reasonable `/dev/shm` — the
-compose file gives it 1 GB via `shm_size`; if the browser cannot start, sign-in
-falls back to cookie import.
+compose file gives it 1 GB via `shm_size`; if it cannot start, sign-in falls
+back to cookie import. `CHROMIUM_PATH` still overrides the binary if you would
+rather ship your own.
 
 One browser, on demand: the container runs a single headless Chromium, started
 the first time something needs it (sign-in, reading a Messenger thread, or a
