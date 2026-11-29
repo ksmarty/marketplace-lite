@@ -52,19 +52,33 @@ export async function getDoc(url, cookie) {
     err.status = res.status === 404 ? 404 : 502;
     throw err;
   }
-  const html = await res.text();
-  // A dead cookie does not fail loudly: Facebook answers 200 with the logged-out
-  // shell (~390 KB, no listing objects) and a login form, which parses as "no
-  // results" and makes the app look empty instead of signed out.
-  if (
-    !html.includes("__isMarketplaceListingRenderable") &&
-    !html.includes("redacted_description") &&
-    /login_form|royal_login_form/.test(html)
-  ) {
-    const err = new Error("Your Facebook session expired — sign in again.");
-    err.code = "session";
-    err.status = 401;
+  // A blocked or signed-out account does not fail loudly: Facebook answers 200
+  // with a shell that has no listing objects, which parses as "no results" and
+  // makes the app look empty. Detect it and say what is actually wrong.
+  if ((res.url || url).includes("/checkpoint/")) {
+    const err = new Error(
+      "Facebook is asking this server to pass a security check. Try again in a few minutes, or sign in again.",
+    );
+    err.code = "blocked";
+    err.status = 503;
     throw err;
+  }
+  const html = await res.text();
+  if (!html.includes("__isMarketplaceListingRenderable") && !html.includes("redacted_description")) {
+    if (/login_form|royal_login_form/.test(html)) {
+      const err = new Error("Your Facebook session expired — sign in again.");
+      err.code = "session";
+      err.status = 401;
+      throw err;
+    }
+    if (/XCheckpointFBScrapingWarningController|"s":"\/checkpoint\//.test(html)) {
+      const err = new Error(
+        "Facebook is asking this server to pass a security check. Try again in a few minutes.",
+      );
+      err.code = "blocked";
+      err.status = 503;
+      throw err;
+    }
   }
   cache.set(url, { at: Date.now(), html });
   if (cache.size > 60) cache.delete(cache.keys().next().value);

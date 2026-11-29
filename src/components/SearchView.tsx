@@ -59,6 +59,7 @@ export default function SearchView({
   const [picker, setPicker] = useState<"distance" | "time" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sessionDead, setSessionDead] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const { history, remember } = useSearchHistory();
   const token = useRef(0);
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -101,7 +102,7 @@ export default function SearchView({
       .finally(() => {
         if (id === token.current) setLoading(false);
       });
-  }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays]);
+  }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays, nonce]);
 
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || !next) return;
@@ -276,7 +277,7 @@ export default function SearchView({
         {error && !sessionDead ? (
           <div className="notice">
             <p>{error}</p>
-            <button className="ghost small" onClick={() => setPrefs({ city: prefs.city })}>
+            <button className="ghost small" onClick={() => setNonce((n) => n + 1)}>
               Retry
             </button>
           </div>

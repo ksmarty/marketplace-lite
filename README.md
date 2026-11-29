@@ -31,6 +31,8 @@ yourself, and only if you switch that on.
   thread for that listing.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
+- If Facebook answers with a security check (it does this to server IPs that
+  request a lot in a short time), the app says that too and offers a retry.
 - The Settings sheet shows the version you are running.
 
 ## Run
