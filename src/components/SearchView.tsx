@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isSessionError, type Area, type Card } from "../api";
+import { api, blockedUntil, isSessionError, type Area, type Card } from "../api";
 import { useBackClose, useDebounced, useSearchHistory, type Prefs, type Viewed } from "../store";
 import CitySheet from "./CitySheet";
 import ListingCard from "./ListingCard";
@@ -60,6 +60,11 @@ export default function SearchView({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sessionDead, setSessionDead] = useState(false);
   const [nonce, setNonce] = useState(0);
+  // When Facebook asks for a security check it also says how long to wait, so
+  // the app counts that down instead of inviting a retry that would only make
+  // the check harder to clear.
+  const [pausedUntil, setPausedUntil] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const { history, remember } = useSearchHistory();
   const token = useRef(0);
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -89,6 +94,7 @@ export default function SearchView({
         setPage(0);
         setNext(result.next);
         setSessionDead(false);
+        setPausedUntil(null);
       })
       .catch((err: unknown) => {
         if (id !== token.current) return;
@@ -97,12 +103,21 @@ export default function SearchView({
         // An expired cookie used to show "Nothing here", which reads as "no
         // listings" instead of "sign in again".
         setSessionDead(isSessionError(err));
+        setPausedUntil(isSessionError(err) ? null : blockedUntil(err));
         setError(isSessionError(err) ? null : err instanceof Error ? err.message : "Search failed.");
       })
       .finally(() => {
         if (id === token.current) setLoading(false);
       });
   }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays, nonce]);
+
+  useEffect(() => {
+    if (!pausedUntil) return undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [pausedUntil]);
+
+  const waitSeconds = pausedUntil ? Math.max(0, Math.ceil((pausedUntil - now) / 1000)) : 0;
 
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || !next) return;
@@ -277,8 +292,14 @@ export default function SearchView({
         {error && !sessionDead ? (
           <div className="notice">
             <p>{error}</p>
-            <button className="ghost small" onClick={() => setNonce((n) => n + 1)}>
-              Retry
+            <button
+              className="ghost small"
+              disabled={waitSeconds > 0}
+              onClick={() => setNonce((n) => n + 1)}
+            >
+              {waitSeconds > 0
+                ? `Retry in ${Math.floor(waitSeconds / 60)}:${String(waitSeconds % 60).padStart(2, "0")}`
+                : "Retry"}
             </button>
           </div>
         ) : null}

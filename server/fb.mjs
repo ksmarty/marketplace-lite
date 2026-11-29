@@ -41,11 +41,50 @@ function headers(cookie, extra = {}) {
 }
 
 const cache = new Map(); // url -> { at, html }
-const CACHE_MS = 3 * 60 * 1000;
+// Pages are re-read rarely: the feed does not move that fast, and every request
+// is a request Facebook's scraper detection can count.
+const CACHE_MS = 10 * 60 * 1000;
+
+// Facebook flags accounts that send a burst of Marketplace requests and answers
+// with a security check ("We suspect automated behavior on your account"). One
+// request at a time, never closer than MIN_GAP_MS, plus a long cooldown once a
+// check is seen, keeps the app well under that radar.
+const MIN_GAP_MS = 2500;
+const COOLDOWN_MS = 20 * 60 * 1000;
+let lastAt = 0;
+let blockedUntil = 0;
+let chain = Promise.resolve();
+
+function blockedError(ms) {
+  const mins = Math.max(1, Math.ceil(ms / 60000));
+  const err = new Error(
+    `Facebook is asking for a security check on your account, so the app is pausing for ${mins} min to let it clear. Retry after that — and keep the app to a few searches at a time.`,
+  );
+  err.code = "blocked";
+  err.status = 503;
+  err.retryAfterMs = ms;
+  return err;
+}
+
+async function slot() {
+  const run = chain.then(async () => {
+    if (Date.now() < blockedUntil) throw blockedError(blockedUntil - Date.now());
+    const wait = lastAt + MIN_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastAt = Date.now();
+  });
+  chain = run.catch(() => {});
+  await run;
+}
+
+function markBlocked() {
+  blockedUntil = Date.now() + COOLDOWN_MS;
+}
 
 export async function getDoc(url, cookie) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.html;
+  await slot();
   const res = await fetch(url, { headers: headers(cookie), redirect: "follow" });
   if (!res.ok) {
     const err = new Error(`facebook responded ${res.status}`);
@@ -56,12 +95,8 @@ export async function getDoc(url, cookie) {
   // with a shell that has no listing objects, which parses as "no results" and
   // makes the app look empty. Detect it and say what is actually wrong.
   if ((res.url || url).includes("/checkpoint/")) {
-    const err = new Error(
-      "Facebook is asking this server to pass a security check. Try again in a few minutes, or sign in again.",
-    );
-    err.code = "blocked";
-    err.status = 503;
-    throw err;
+    markBlocked();
+    throw blockedError(COOLDOWN_MS);
   }
   const html = await res.text();
   if (!html.includes("__isMarketplaceListingRenderable") && !html.includes("redacted_description")) {
@@ -72,12 +107,8 @@ export async function getDoc(url, cookie) {
       throw err;
     }
     if (/XCheckpointFBScrapingWarningController|"s":"\/checkpoint\//.test(html)) {
-      const err = new Error(
-        "Facebook is asking this server to pass a security check. Try again in a few minutes.",
-      );
-      err.code = "blocked";
-      err.status = 503;
-      throw err;
+      markBlocked();
+      throw blockedError(COOLDOWN_MS);
     }
   }
   cache.set(url, { at: Date.now(), html });
@@ -317,14 +348,12 @@ async function primaryPage({ raw, cands, query, sort, cookie }) {
   let best = null;
   const queue = cands.slice();
 
-  // The first two candidates are raced: for the smaller towns the plain slug
-  // silently falls back to the account's home city and the province-qualified
-  // slug is correct, so waiting for them one after another doubled the latency
-  // of every area switch.
+  // Candidates are tried one at a time. They used to be raced two-wide for a
+  // faster area switch, but every extra request is a request Facebook's scraper
+  // detection counts, and a known city resolves in a single request anyway.
   while (queue.length) {
-    const batch = queue.splice(0, best ? 1 : 2);
-    const results = await Promise.all(batch.map((slug) => oneCandidate(slug, ctx)));
-    for (const result of results) {
+    const slug = queue.shift();
+    for (const result of [await oneCandidate(slug, ctx)]) {
       if (result.error) {
         lastError = result.error;
         continue;

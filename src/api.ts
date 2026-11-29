@@ -88,13 +88,15 @@ async function request<T>(path: string, init: RequestInit = {}, cookie?: string)
     data = null;
   }
   if (!res.ok) {
-    const body = data as { error?: string; code?: string } | null;
+    const body = data as { error?: string; code?: string; retryAfterMs?: number | null } | null;
     const error = new Error(body?.error || `request failed (${res.status})`) as Error & {
       code?: string | null;
       status?: number;
+      retryAfterMs?: number | null;
     };
     error.code = body?.code ?? null;
     error.status = res.status;
+    error.retryAfterMs = body?.retryAfterMs ?? null;
     throw error;
   }
   return data as T;
@@ -167,6 +169,12 @@ export const api = {
     );
   },
 };
+
+/** True when Facebook is asking for a security check and asked the app to wait. */
+export function blockedUntil(err: unknown) {
+  const value = (err as { retryAfterMs?: number | null } | null)?.retryAfterMs;
+  return typeof value === "number" && value > 0 ? Date.now() + value : null;
+}
 
 /** True when Facebook has signed the saved cookie out (not a transient failure). */
 export function isSessionError(err: unknown) {

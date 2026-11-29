@@ -53,7 +53,11 @@ export function normalizeCookie(input) {
 
 function fail(res, err) {
   const status = err?.status && Number.isInteger(err.status) ? err.status : 502;
-  res.status(status).json({ error: err?.message || "request failed", code: err?.code ?? null });
+  res.status(status).json({
+    error: err?.message || "request failed",
+    code: err?.code ?? null,
+    retryAfterMs: Number.isFinite(err?.retryAfterMs) ? err.retryAfterMs : null,
+  });
 }
 
 app.get("/api/health", (_req, res) => {

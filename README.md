@@ -31,8 +31,11 @@ yourself, and only if you switch that on.
   thread for that listing.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
-- If Facebook answers with a security check (it does this to server IPs that
-  request a lot in a short time), the app says that too and offers a retry.
+- If Facebook answers with a security check (it does this to IPs that request a
+  lot in a short time), the app says so, pauses for 20 minutes and counts the
+  wait down instead of hammering. Requests are one at a time, at least 2.5 s
+  apart, and pages are cached for 10 minutes, so ordinary browsing stays well
+  under the limit.
 - The Settings sheet shows the version you are running.
 
 ## Run
@@ -88,8 +91,11 @@ Two ways, both stored in `localStorage` and never sent anywhere except Facebook:
 
 1. **Email + password + 2FA code.** The server drives Facebook's own mobile
    login page in a headless Chromium (`server/auth.mjs`), waits for your
-   authenticator prompt, and hands back the resulting session cookies. The
-   password is used once and never stored.
+   authenticator prompt, and hands back the resulting session cookies. Tick
+   *Remember password* to keep the email and password on the device in
+   `ml.creds` (scrambled, not encrypted — the key ships in the bundle, so treat
+   it as a convenience for a device you control, not as secure storage). Untick
+   it and the saved copy is deleted. The 2FA code is always asked for again.
 2. **Cookie import.** Paste a `c_user=…; xs=…; datr=…` cookie header copied from
    a logged-in facebook.com tab. Useful when Facebook demands a checkpoint on a
    new browser.
@@ -98,6 +104,19 @@ The session lands in `localStorage` under `ml.session`, so the app stays signed
 in until you sign out or Facebook expires the cookies. Settings → *Copy token*
 puts that cookie header on the clipboard in the `c_user=…; xs=…` form other
 tools expect, and *Import token* takes one back.
+
+### When Facebook asks for a security check
+
+Facebook sometimes answers Marketplace with *"We suspect automated behavior on
+your account"* and redirects everything to `/checkpoint/`. That is not a login
+problem and a different password or a generated 2FA code does not clear it — it
+is a flag on the account/IP pair, usually from a burst of requests. What helps:
+
+- Let it clear (minutes to hours), then retry; do not keep retrying fast.
+- Open facebook.com in your own browser on the same account and follow whatever
+  it asks for there.
+- Run the container on a normal home connection rather than a datacenter IP;
+  those are flagged far more often.
 
 ## Install on iPhone
 

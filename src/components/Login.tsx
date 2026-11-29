@@ -1,12 +1,52 @@
 import { useState } from "react";
 import { api, type Session } from "../api";
 
+const CREDS_KEY = "ml.creds";
+const SALT = "market-lite/creds/v1";
+
+/**
+ * "Remember password" keeps the password on this device only. It is scrambled,
+ * not encrypted — the key sits in the same bundle, so this protects against a
+ * casual look at localStorage, not against someone running script on the origin.
+ */
+function scramble(text: string) {
+  const bytes = new TextEncoder().encode(text);
+  const key = new TextEncoder().encode(SALT);
+  const out = bytes.map((value, i) => value ^ key[i % key.length]);
+  return btoa(String.fromCharCode(...out));
+}
+
+function unscramble(text: string) {
+  try {
+    const key = new TextEncoder().encode(SALT);
+    const bytes = Uint8Array.from(atob(text), (ch, i) => ch.charCodeAt(0) ^ key[i % key.length]);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return "";
+  }
+}
+
+function readCreds(): { email: string; password: string } | null {
+  try {
+    const raw = localStorage.getItem(CREDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { email?: string; pw?: string };
+    if (!parsed.pw) return null;
+    const password = unscramble(parsed.pw);
+    return password ? { email: parsed.email ?? "", password } : null;
+  } catch {
+    return null;
+  }
+}
+
 type Props = { onSession: (session: Session) => void };
 
 export default function Login({ onSession }: Props) {
   const [mode, setMode] = useState<"creds" | "cookie">("creds");
-  const [email, setEmail] = useState(() => localStorage.getItem("ml.email") || "");
-  const [password, setPassword] = useState("");
+  const [saved] = useState(readCreds);
+  const [remember, setRemember] = useState(() => Boolean(saved));
+  const [email, setEmail] = useState(() => saved?.email || localStorage.getItem("ml.email") || "");
+  const [password, setPassword] = useState(() => saved?.password || "");
   const [cookie, setCookie] = useState("");
   const [code, setCode] = useState("");
   const [loginId, setLoginId] = useState<string | null>(null);
@@ -19,6 +59,14 @@ export default function Login({ onSession }: Props) {
     setError(null);
     try {
       localStorage.setItem("ml.email", email.trim());
+      if (remember) {
+        localStorage.setItem(
+          CREDS_KEY,
+          JSON.stringify({ email: email.trim(), pw: scramble(password) }),
+        );
+      } else {
+        localStorage.removeItem(CREDS_KEY);
+      }
     } catch {
       /* storage is optional */
     }
@@ -153,6 +201,14 @@ export default function Login({ onSession }: Props) {
               autoComplete="current-password"
             />
           </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            <span>Remember password</span>
+          </label>
           <button className="primary" disabled={busy || !email || !password}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
@@ -183,7 +239,10 @@ export default function Login({ onSession }: Props) {
       )}
 
       {error ? <p className="error">{error}</p> : null}
-      <p className="fineprint">Reads only. Nothing is posted, liked or messaged for you.</p>
+      <p className="fineprint">
+        Reads only. Nothing is posted, liked or messaged for you.
+        {remember ? " The password stays on this device." : ""}
+      </p>
     </div>
   );
 }
