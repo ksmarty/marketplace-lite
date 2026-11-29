@@ -136,11 +136,23 @@ app.get("/api/search", async (req, res) => {
     if (!cookie) return res.status(401).json({ error: "not signed in" });
     const q = typeof req.query.q === "string" ? req.query.q.slice(0, 120) : "";
     const city = typeof req.query.city === "string" ? req.query.city.slice(0, 80) : "";
-    const sort = req.query.sort === "price" ? "price_ascend" : "creation_time_descend";
+    // "auto" keeps Marketplace's own relevance order; the other sorts are
+    // passed through and mapped in fb.mjs.
+    const sort = typeof req.query.sort === "string" ? req.query.sort.slice(0, 24) : "auto";
+    const hideFree = req.query.free === "0";
     const radius = clampInt(req.query.radius, 0, 500, 0);
     const ageDays = clampInt(req.query.age, 0, 3650, 0);
     const page = clampInt(req.query.page, 0, 20, 0);
-    const result = await search({ city, query: q, sort, cookie, radius, ageDays, page });
+    const result = await search({
+      city,
+      query: q,
+      sort,
+      cookie,
+      radius,
+      ageDays,
+      page,
+      hideFree,
+    });
     res.json(result);
   } catch (err) {
     fail(res, err);

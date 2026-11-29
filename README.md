@@ -12,9 +12,12 @@ yourself, and only if you switch that on.
 
 - Search, or tap the area chip to switch city — typeahead suggestions, remembers
   where you were, works across Canada and the US.
-- Filters that Facebook actually honours: newest / cheapest / priciest, plus
-  distance and posted-within pickers that open a list of values instead of
-  cycling through them.
+- Sort, distance and posted-within pickers that open a list of values instead of
+  cycling through them. Sort offers **Auto** (Marketplace's own relevance order,
+  the default), Newest, Lowest price and Highest price — the order is applied
+  here to results already filtered to your query, so a sort never drags in
+  unrelated listings.
+- A **No free** chip hides the free stuff (and keeps its setting).
 - Infinite scroll. Each scroll pulls another slice from a different sort order,
   then from the neighbouring cities inside your radius.
 - Photos open full screen with pinch-zoom and pan; the detail sheet shows
@@ -196,8 +199,14 @@ Notes and limits, all measured:
 
 - A blank query browses the city feed; `/search` with no query renders nothing.
 - `sortBy=creation_time_descend|price_ascend|price_descend|distance_ascend` all
-  work; `radius`, `latitude` and `longitude` are ignored by Facebook, so the
-  distance ring is computed here from the city's coordinates.
+  work, but **adding `sortBy` throws the query away**: measured on "echo dot" in
+  Toronto, the unsorted page had 15 listings and all 15 matched, while
+  `creation_time_descend` returned the whole city in date order (6 of 24
+  matched) and the price orders mixed in monitors and cars. So no `sortBy` is
+  sent unless you pick a sort, and a picked sort is applied locally to results
+  that still match the query.
+- `radius`, `latitude` and `longitude` are ignored by Facebook, so the distance
+  ring is computed here from the city's coordinates.
 - **Cities resolve to a page id.** An unrecognised slug does not error — it
   silently serves the account's home feed, which is how `vancouver` ends up full
   of Toronto. So every listing's `city_page.id` is cached (and a table of ~76
@@ -233,7 +242,7 @@ on *Send from app*. Pass the session as `x-fb-cookie` (or `?cookie=`).
 | ---------------------------- | ---------------------------------------- |
 | `GET /api/health`            | liveness                                  |
 | `GET /api/browser`           | is the shared browser up? (UI "starting…") |
-| `GET /api/search?q=&city=&sort=&radius=&age=&page=` | listings for a city |
+| `GET /api/search?q=&city=&sort=&radius=&age=&page=&free=` | listings for a city (`sort` = `auto\|new\|price_asc\|price_desc`, `free=0` hides free) |
 | `GET /api/item/:id`          | photos, description, seller, map for one listing |
 | `GET /api/thread?listingId=&sellerId=` | the Messenger conversation, if any |
 | `GET /api/cities?q=`         | city typeahead                            |

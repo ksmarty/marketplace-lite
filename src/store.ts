@@ -9,9 +9,14 @@ const KEY_PINNED = "ml.pinned";
 const KEY_PREFS = "ml.prefs";
 const KEY_HISTORY = "ml.history";
 
+export type Sort = "auto" | "new" | "price_asc" | "price_desc";
+
 export type Prefs = {
   city: string;
-  sort: "new" | "price";
+  /** "auto" is Marketplace's own relevance order (no sortBy at all). */
+  sort: Sort;
+  /** Skip listings whose price is Free. */
+  hideFree: boolean;
   query: string;
   /** Kilometres; 0 means any distance. */
   radius: number;
@@ -34,8 +39,9 @@ export type Viewed = Record<string, Saved>;
 
 export const DEFAULT_PREFS: Prefs = {
   city: "",
-  sort: "new",
+  sort: "auto",
   query: "",
+  hideFree: false,
   radius: 0,
   ageDays: 0,
   sendMode: "handoff",

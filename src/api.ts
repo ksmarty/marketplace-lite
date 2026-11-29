@@ -1,3 +1,5 @@
+import type { Sort } from "./store";
+
 export type Card = {
   id: string;
   title: string;
@@ -105,10 +107,12 @@ async function request<T>(path: string, init: RequestInit = {}, cookie?: string)
 export type SearchArgs = {
   q: string;
   city: string;
-  sort: "new" | "price";
+  sort: Sort;
   radius?: number;
   age?: number;
   page?: number;
+  /** false hides free listings. */
+  free?: boolean;
 };
 
 export const api = {
@@ -121,6 +125,7 @@ export const api = {
     if (args.radius) params.set("radius", String(args.radius));
     if (args.age) params.set("age", String(args.age));
     if (args.page) params.set("page", String(args.page));
+    if (args.free === false) params.set("free", "0");
     return request<SearchResult>(`/api/search?${params.toString()}`, {}, cookie);
   },
   item(cookie: string, id: string) {

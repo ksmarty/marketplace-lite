@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, blockedUntil, isSessionError, type Area, type Card } from "../api";
-import { useBackClose, useDebounced, useSearchHistory, type Prefs, type Viewed } from "../store";
+import {
+  useBackClose,
+  useDebounced,
+  useSearchHistory,
+  type Prefs,
+  type Sort,
+  type Viewed,
+} from "../store";
 import CitySheet from "./CitySheet";
 import ListingCard from "./ListingCard";
 import OptionSheet from "./OptionSheet";
 import { useBrowserNote } from "../useBrowserNote";
 
 const RADII = [0, 5, 10, 25, 50, 100];
-const AGES = [0, 1, 3, 7, 30];
+const AGES = [0, 1, 2, 3, 7, 14, 30, 90];
 
 function radiusLabel(radius: number) {
   return radius ? `${radius} km` : "Any distance";
@@ -16,9 +23,26 @@ function radiusLabel(radius: number) {
 function ageLabel(days: number) {
   if (!days) return "Any time";
   if (days === 1) return "1 day";
-  if (days <= 7) return `${days} days`;
+  if (days === 7) return "1 week";
+  if (days === 14) return "2 weeks";
+  if (days === 30) return "1 month";
+  if (days === 90) return "3 months";
   return `${days} days`;
 }
+
+function sortLabel(sort: Sort) {
+  if (sort === "new") return "Newest";
+  if (sort === "price_asc") return "Lowest price";
+  if (sort === "price_desc") return "Highest price";
+  return "Auto";
+}
+
+const SORTS: { value: Sort; label: string; hint?: string }[] = [
+  { value: "auto", label: "Auto", hint: "Marketplace's own order" },
+  { value: "new", label: "Newest", hint: "Newly posted first" },
+  { value: "price_asc", label: "Lowest price", hint: "Cheapest first" },
+  { value: "price_desc", label: "Highest price", hint: "Most expensive first" },
+];
 
 export default function SearchView({
   cookie,
@@ -60,7 +84,7 @@ export default function SearchView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cityOpen, setCityOpen] = useState(false);
-  const [picker, setPicker] = useState<"distance" | "time" | null>(null);
+  const [picker, setPicker] = useState<"distance" | "time" | "sort" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sessionDead, setSessionDead] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -72,6 +96,7 @@ export default function SearchView({
   const { history, remember } = useSearchHistory();
   const token = useRef(0);
   const sentinel = useRef<HTMLDivElement | null>(null);
+  const input = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setPrefs({ query: debounced });
@@ -90,6 +115,7 @@ export default function SearchView({
         radius: prefs.radius,
         age: prefs.ageDays,
         page: 0,
+        free: !prefs.hideFree,
       })
       .then((result) => {
         if (id !== token.current) return;
@@ -99,6 +125,7 @@ export default function SearchView({
         setNext(result.next);
         setSessionDead(false);
         setPausedUntil(null);
+        setHistoryOpen(false);
       })
       .catch((err: unknown) => {
         if (id !== token.current) return;
@@ -113,7 +140,7 @@ export default function SearchView({
       .finally(() => {
         if (id === token.current) setLoading(false);
       });
-  }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays, nonce]);
+  }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays, prefs.hideFree, nonce]);
 
   useEffect(() => {
     if (!pausedUntil) return undefined;
@@ -141,6 +168,7 @@ export default function SearchView({
           radius: prefs.radius,
           age: prefs.ageDays,
           page: cursor + 1,
+          free: !prefs.hideFree,
         });
         if (id !== token.current) return;
         cursor = result.page;
@@ -190,6 +218,19 @@ export default function SearchView({
     onCardsChange(items);
   }, [items, onCardsChange]);
 
+  // The history list floats over the filter row, so a tap anywhere else has to
+  // dismiss it — otherwise the first tap on a chip lands on a history row.
+  useEffect(() => {
+    if (!historyOpen) return undefined;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".history-list") || target === input.current) return;
+      setHistoryOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [historyOpen]);
+
   useBackClose(cityOpen || picker !== null, () => {
     setCityOpen(false);
     setPicker(null);
@@ -206,6 +247,7 @@ export default function SearchView({
           <input
             className="search-input"
             type="search"
+            ref={input}
             value={text}
             placeholder="Search Marketplace"
             enterKeyHint="search"
@@ -253,12 +295,19 @@ export default function SearchView({
           </button>
           {debounced ? (
             <button
-              className={`chip${prefs.sort === "price" ? " on" : ""}`}
-              onClick={() => setPrefs({ sort: prefs.sort === "price" ? "new" : "price" })}
+              className={`chip${prefs.sort === "auto" ? "" : " on"}`}
+              onClick={() => setPicker("sort")}
             >
-              {prefs.sort === "price" ? "Cheapest" : "Newest"}
+              {sortLabel(prefs.sort)}
+              <span className="caret" />
             </button>
           ) : null}
+          <button
+            className={`chip${prefs.hideFree ? " on" : ""}`}
+            onClick={() => setPrefs({ hideFree: !prefs.hideFree })}
+          >
+            {prefs.hideFree ? "Free hidden" : "No free"}
+          </button>
           {loading ? <span className="spinner" /> : null}
         </div>
 
@@ -397,6 +446,16 @@ export default function SearchView({
           value={prefs.ageDays}
           onClose={() => setPicker(null)}
           onPick={(ageDays) => setPrefs({ ageDays })}
+        />
+      ) : null}
+
+      {picker === "sort" ? (
+        <OptionSheet
+          title="Sort"
+          options={SORTS}
+          value={prefs.sort}
+          onClose={() => setPicker(null)}
+          onPick={(sort) => setPrefs({ sort })}
         />
       ) : null}
 

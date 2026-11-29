@@ -33,6 +33,21 @@ export default function App() {
 
   useBackClose(Boolean(top), pop);
 
+  // A sheet sits over the list; without this the page behind it still scrolls
+  // under the finger while you read a listing.
+  useEffect(() => {
+    if (!top) return undefined;
+    const { body } = document;
+    const y = window.scrollY;
+    body.classList.add("sheet-open");
+    body.style.top = `${-y}px`;
+    return () => {
+      body.classList.remove("sheet-open");
+      body.style.top = "";
+      window.scrollTo(0, y);
+    };
+  }, [top]);
+
   useEffect(() => {
     if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});

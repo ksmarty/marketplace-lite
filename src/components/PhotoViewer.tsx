@@ -5,11 +5,16 @@ type View = { scale: number; x: number; y: number };
 
 const MIN = 1;
 const MAX = 6;
+/** How far the photo travels with the finger before the swipe commits. */
+const COMMIT = 70;
 
 /**
- * Full-screen photo viewer with real pinch-zoom and pan at the same time.
- * Two pointers = pinch (scale + move by the midpoint); one pointer = pan,
- * but only once zoomed in, so a plain swipe still changes photo.
+ * Full-screen photo viewer.
+ *
+ * Unzoomed it behaves like a filmstrip: three photos sit side by side and the
+ * track follows the finger, so dragging shows the next photo sliding in instead
+ * of a picture that refuses to move. A tap zooms the centred photo in (that is
+ * the only way to enter zoom), and once zoomed one finger pans while two pinch.
  */
 export default function PhotoViewer({
   photos,
@@ -25,7 +30,10 @@ export default function PhotoViewer({
   onIndex: (next: number) => void;
 }) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
-  const [dragging, setDragging] = useState(false);
+  const [drag, setDrag] = useState(0);
+  const [animating, setAnimating] = useState(true);
+  const [width, setWidth] = useState(0);
+  const stage = useRef<HTMLDivElement | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{
     dist: number;
@@ -37,25 +45,42 @@ export default function PhotoViewer({
   } | null>(null);
   const pan = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
-  const lastTap = useRef(0);
 
+  const zoomed = view.scale > 1.01;
+
+  // Measure once and on rotation: the track is moved in pixels.
+  useEffect(() => {
+    const node = stage.current;
+    if (!node) return undefined;
+    const measure = () => setWidth(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // A new photo starts unzoomed, and the drag offset it came in with eases back
+  // to centre so the photo slides into place instead of jumping.
   useEffect(() => {
     setView({ scale: 1, x: 0, y: 0 });
+    setAnimating(true);
+    const frame = requestAnimationFrame(() => setDrag(0));
+    return () => cancelAnimationFrame(frame);
   }, [index]);
 
   const clampPan = useCallback((next: View): View => {
-    const limit = 200 * next.scale;
+    const limit = width * next.scale;
     return {
       scale: next.scale,
       x: Math.max(-limit, Math.min(limit, next.x)),
       y: Math.max(-limit, Math.min(limit, next.y)),
     };
-  }, []);
+  }, [width]);
 
   const onPointerDown = (event: React.PointerEvent) => {
     (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    setDragging(true);
+    setAnimating(false);
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       gesture.current = {
@@ -93,7 +118,8 @@ export default function PhotoViewer({
       return;
     }
 
-    if (pointers.current.size === 1 && pan.current && view.scale > 1) {
+    if (pointers.current.size !== 1) return;
+    if (zoomed && pan.current) {
       setView(
         clampPan({
           scale: view.scale,
@@ -101,48 +127,90 @@ export default function PhotoViewer({
           y: pan.current.y + (event.clientY - pan.current.py),
         }),
       );
+      return;
     }
+    if (!swipe.current) return;
+    const dx = event.clientX - swipe.current.x;
+    const dy = event.clientY - swipe.current.y;
+    // Horizontal drags move the filmstrip; vertical ones stay put so a downward
+    // flick to dismiss does not smear the photo sideways.
+    setDrag(Math.abs(dx) > Math.abs(dy) ? dx : 0);
   };
 
-  const finish = (event: React.PointerEvent) => {
-    pointers.current.delete(event.pointerId);
-    if (pointers.current.size < 2) gesture.current = null;
-    if (pointers.current.size === 0) {
-      setDragging(false);
-      pan.current = null;
-      // Snap back when the pinch left us between 1x and nothing useful.
-      if (view.scale < 1.05) setView({ scale: 1, x: 0, y: 0 });
-    }
+  const release = () => {
+    pointers.current.clear();
+    gesture.current = null;
+    pan.current = null;
   };
 
   const onPointerUp = (event: React.PointerEvent) => {
     const start = swipe.current;
     const wasSingle = pointers.current.size === 1;
-    finish(event);
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) gesture.current = null;
+    const last = { x: view.x, y: view.y, scale: view.scale };
+    release();
 
-    if (view.scale > 1.05 || !wasSingle || !start) return;
+    if (!wasSingle || !start) {
+      if (last.scale < 1.05) setView({ scale: 1, x: 0, y: 0 });
+      setAnimating(true);
+      return;
+    }
+
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     const quick = Date.now() - start.t < 600;
 
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && quick) {
-      const next = index + (dx < 0 ? 1 : -1);
-      if (next >= 0 && next < photos.length) onIndex(next);
-      return;
-    }
-    if (dy > 90 && Math.abs(dy) > Math.abs(dx)) {
-      onClose();
+    if (!zoomed) {
+      const sideways = Math.abs(dx) > Math.abs(dy);
+      const flick = quick && Math.abs(dx) > 26;
+      if (sideways && (Math.abs(dx) > COMMIT || flick)) {
+        const next = index + (dx < 0 ? 1 : -1);
+        if (next >= 0 && next < photos.length) {
+          // Keep the offset: the incoming photo starts where the finger left it
+          // and the effect on `index` eases it to centre.
+          setAnimating(false);
+          onIndex(next);
+          return;
+        }
+        setAnimating(true);
+        setDrag(0);
+        return;
+      }
+      if (dy > 110 && Math.abs(dy) > Math.abs(dx)) {
+        onClose();
+        return;
+      }
+      setAnimating(true);
+      setDrag(0);
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+        // A tap is how zoom is entered — nothing zooms until you ask for it.
+        setView(ZOOMED);
+      }
       return;
     }
 
-    const now = Date.now();
-    if (now - lastTap.current < 300) {
-      setView(view.scale > 1.05 ? { scale: 1, x: 0, y: 0 } : { scale: 2.5, x: 0, y: 0 });
-    }
-    lastTap.current = now;
+    // Zoomed: a tap zooms back out, anything else just settles.
+    setAnimating(true);
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) setView({ scale: 1, x: 0, y: 0 });
+    else if (last.scale < 1.05) setView({ scale: 1, x: 0, y: 0 });
   };
 
-  const src = imageUrl(photos[index] || photos[0]);
+  const src = (offset: number) => {
+    const photo = photos[index + offset];
+    return photo ? imageUrl(photo) : "";
+  };
+
+  const slides = [-1, 0, 1].map((offset) => ({
+    offset,
+    id: photos[index + offset] || "",
+    src: src(offset),
+    isCentre: offset === 0,
+    exists: Boolean(photos[index + offset]),
+  }));
+
+  const base = -width;
+  const track = `${base + (zoomed ? 0 : drag)}px`;
 
   return (
     <div className="viewer">
@@ -155,26 +223,42 @@ export default function PhotoViewer({
         </button>
       </div>
       <div
-        className={`viewer-stage${dragging ? " dragging" : ""}`}
+        className={`viewer-stage${zoomed ? " zoomed" : ""}`}
+        ref={stage}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onDoubleClick={() =>
-          setView(view.scale > 1.05 ? { scale: 1, x: 0, y: 0 } : { scale: 2.5, x: 0, y: 0 })
-        }
+        onDoubleClick={() => setView(zoomed ? { scale: 1, x: 0, y: 0 } : ZOOMED)}
       >
-        {src ? (
-          <img
-            src={src}
-            alt={title}
-            draggable={false}
-            style={{
-              transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
-              transition: pointers.current.size ? "none" : "transform 140ms ease-out",
-            }}
-          />
-        ) : null}
+        <div
+          className="viewer-track"
+          style={{
+            transform: `translate3d(${track}, 0, 0)`,
+            transition: animating ? "transform 220ms ease-out" : "none",
+          }}
+        >
+          {slides.map((slide) => (
+            <div className="viewer-slide" key={`${slide.id}-${slide.offset}`}>
+              {slide.src ? (
+                <img
+                  src={slide.src}
+                  alt={slide.isCentre ? title : ""}
+                  draggable={false}
+                  aria-hidden={slide.isCentre ? undefined : true}
+                  style={
+                    slide.isCentre
+                      ? {
+                          transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
+                          transition: animating ? "transform 180ms ease-out" : "none",
+                        }
+                      : undefined
+                  }
+                />
+              ) : null}
+            </div>
+          ))}
+        </div>
       </div>
       {photos.length > 1 ? (
         <div className="viewer-dots">
@@ -186,3 +270,6 @@ export default function PhotoViewer({
     </div>
   );
 }
+
+/** Entering zoom is deliberate: nothing zooms until the photo is tapped. */
+const ZOOMED: View = { scale: 2.5, x: 0, y: 0 };

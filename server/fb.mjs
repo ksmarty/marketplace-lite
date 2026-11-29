@@ -328,27 +328,82 @@ export async function resolveCity(input, cookie) {
  * `&cursor=` are all ignored, and the GraphQL endpoint cannot be replayed
  * (the SSR page ships no fb_dtsg/doc_id). Infinite scroll is therefore
  * synthesised from independent sources that each return a different set.
+ *
+ * Relevance caveat, measured: an UNSORTED search honours the query (searching
+ * "echo dot" returned 15 of 15 matches), but the moment `sortBy=` is added
+ * Facebook returns the whole city in that order with only a few of the matching
+ * listings at the top — "echo dot" sorted by price came back as monitors, a
+ * camera and a printing press. So "auto" is the unsorted page, and any page
+ * fetched with an explicit sort is filtered down to listings whose title
+ * actually carries a word from the query.
  */
+
+/** The sort values the UI can ask for; anything else means Marketplace's own order. */
+function sortParam(sort) {
+  const s = String(sort || "").toLowerCase();
+  if (s === "new" || s === "newest" || s === "creation_time_descend") {
+    return "creation_time_descend";
+  }
+  if (s === "price" || s === "cheap" || s === "price_asc" || s === "price_ascend") {
+    return "price_ascend";
+  }
+  if (s === "price_desc" || s === "price_descend" || s === "expensive") {
+    return "price_descend";
+  }
+  if (s === "distance" || s === "distance_ascend") return "distance_ascend";
+  return null;
+}
+
+const STOP_WORDS = new Set(["the", "and", "for", "with", "any", "all", "sale"]);
+
+function queryWords(query) {
+  return String(query || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+function matchesQuery(title, words) {
+  if (!words.length) return true;
+  const t = String(title || "").toLowerCase();
+  return words.some((w) => t.includes(w));
+}
+
+function isFreePrice(price) {
+  if (price === null || price === undefined || price === "") return true;
+  if (typeof price === "number") return price <= 0;
+  return /^free$/i.test(String(price).trim()) || /^\D*0(\.0+)?$/.test(String(price).trim());
+}
+
 function pageSources({ slug, query, sort, areaCity, radius }) {
   const sources = [];
-  if (query) {
+  const words = queryWords(query);
+  if (query && sort) {
     const other = sort === "price_ascend" ? "creation_time_descend" : "price_ascend";
-    sources.push({ slug, query, sort: other });
-    sources.push({ slug, query, sort: "price_descend" });
+    sources.push({ slug, query, sort: other, match: words });
+    sources.push({ slug, query, sort: "price_descend", match: words });
   }
   // A city feed has no second page of its own, so browsing scrolls into the
   // surrounding market instead — which is what the real Marketplace feed shows
-  // anyway (a Toronto page carries Hamilton and Mississauga listings).
+  // anyway (a Toronto page carries Hamilton and Mississauga listings). The same
+  // goes for a search: the neighbouring cities' pages honour the query, so they
+  // are the honest way to keep scrolling past the first screenful.
   const reach = Number(radius) || 0;
   const spread = reach > 0 ? Math.min(reach, 120) : 80;
-  if (areaCity && (reach >= 25 || !query)) {
+  if (areaCity) {
     for (const n of nearbyCities(areaCity, spread).slice(0, 3)) {
       // Use the learned city page id when we have it: a bare slug for a town
       // Facebook does not recognise serves the global home feed, which would
       // sprinkle Hamilton, St Catharines and even Brooklyn into a Toronto browse.
       const s = cityIdFor(n.name) ?? slugifyCity(n.name);
       if (!s || s === slug) continue;
-      sources.push({ slug: s, query: query || "", sort: query ? sort : null, expect: n.name });
+      sources.push({
+        slug: s,
+        query: query || "",
+        sort: query ? sort : null,
+        expect: n.name,
+        match: query && sort ? words : null,
+      });
     }
   }
   return sources;
@@ -481,7 +536,19 @@ async function primaryPage({ raw, cands, query, sort, cookie }) {
   };
 }
 
-function summarize({ primary, areaCity, areaCoords, objects, radius, ageDays, page, total, source }) {
+function summarize({
+  primary,
+  areaCity,
+  areaCoords,
+  objects,
+  radius,
+  ageDays,
+  page,
+  total,
+  source,
+  match = null,
+  hideFree = false,
+}) {
   const nowSec = Math.floor(Date.now() / 1000);
   const minTime = ageDays > 0 ? nowSec - Number(ageDays) * 86400 : 0;
   const seen = new Set();
@@ -496,6 +563,9 @@ function summarize({ primary, areaCity, areaCoords, objects, radius, ageDays, pa
     // Inside a chosen radius only listings whose distance we actually know can
     // be kept — otherwise the filter would silently pass everything.
     if (Number(radius) > 0 && (km == null || km > Number(radius))) continue;
+    // Sorted pages mix in recommendations; keep only what was asked for.
+    if (match && !matchesQuery(card.title, match)) continue;
+    if (hideFree && isFreePrice(card.price)) continue;
     listings.push(km == null ? card : { ...card, km });
   }
   return {
@@ -521,7 +591,12 @@ export async function search({
   radius = 0,
   ageDays = 0,
   page = 0,
+  hideFree = false,
 }) {
+  // "auto" (or anything unknown) means no `sortBy`, which is the only order in
+  // which Facebook still respects the query.
+  const sortedBy = sortParam(sort);
+  const words = sortedBy && query ? queryWords(query) : null;
   const raw = String(city || "").trim();
   const geo = raw ? await geocode(raw) : null;
   // A known city page id is exact and city-scoped, so it skips slug guessing
@@ -532,13 +607,13 @@ export async function search({
       ? [knownId]
       : slugCandidates(raw, geo?.region ?? null)
     : ["toronto"];
-  const primary = await primaryPage({ raw, cands, query, sort, cookie });
+  const primary = await primaryPage({ raw, cands, query, sort: sortedBy, cookie });
   const areaCity = primary.area.city || (raw ? raw : null);
   const areaCoords = areaCity ? await geocode(areaCity) : null;
   const sources = pageSources({
     slug: primary.area.slug,
     query,
-    sort,
+    sort: sortedBy,
     areaCity,
     radius,
   });
@@ -554,7 +629,9 @@ export async function search({
       ageDays,
       page: 0,
       total,
-      source: { slug: primary.area.slug, query, sort: query ? sort : null },
+      source: { slug: primary.area.slug, query, sort: query ? sortedBy : null },
+      match: words,
+      hideFree,
     });
   }
 
@@ -570,6 +647,8 @@ export async function search({
     page,
     total,
     source: step ?? null,
+    match: step?.match ?? null,
+    hideFree,
   });
 }
 
