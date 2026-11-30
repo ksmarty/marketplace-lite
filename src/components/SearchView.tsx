@@ -281,8 +281,11 @@ export default function SearchView({
     setPicker(null);
   });
 
+  // A listing you have messaged a seller about was necessarily opened, so it
+  // counts as seen even when it was never stored as viewed.
+  const seen = new Set([...Object.keys(viewed), ...Object.keys(messaged)]);
   const visible = items.filter(
-    (item) => !(item.id in hidden) && !(prefs.hideViewed && item.id in viewed),
+    (item) => !(item.id in hidden) && !(prefs.hideViewed && seen.has(item.id)),
   );
   // The chip names the city that was picked, not the one that came back: while
   // a request is in flight there is no answer yet, and "Area" says nothing.
@@ -486,7 +489,7 @@ export default function SearchView({
                   key={card.id}
                   card={card}
                   index={index}
-                  viewed={Boolean(viewed[card.id])}
+                  viewed={seen.has(card.id)}
                   messaged={Boolean(messaged[card.id])}
                   pinned={Boolean(pinned[card.id])}
                   onOpen={() => onOpen(card)}

@@ -40,7 +40,9 @@ yourself, and only if you switch that on.
   with the slack above it. The pin button owns the top right corner, the age the
   bottom left, and both states are icons in the bottom right — a blue speech
   bubble for messaged, a grey eye for viewed — so no word competes with the
-  price or the title.
+  price or the title. A listing you messaged about counts as seen too: the
+  thread is proof it was opened, so the eye is there even if nothing stored it
+  as viewed.
 - Every listing you open is remembered as viewed — a card carries an eye badge
   in its photo corner and a dimmed title. The blue bubble covers threads
   started outside the app too: a listing's own payload carries
@@ -61,9 +63,12 @@ yourself, and only if you switch that on.
   happened to return, so it never falls back to the word "Area" while loading.
 - The listing footer is only what acts: hide, send, and *Open chat* when a
   thread already exists. No inline conversation to keep in sync.
-- The document itself never scrolls: the app is one screen tall and the feed
-  has its own scroller. That is why dragging on a listing's footer cannot move
-  the sheet, and why a sheet can never open part way up the screen on iOS.
+- The document itself never scrolls: the body is pinned to the viewport, the
+  app is one screen tall (`100dvh`, so it follows the part of the screen you
+  can actually see) and the feed has its own scroller. That is why a swipe that
+  starts on a listing's footer cannot bounce the page, why dragging there
+  cannot move the sheet, and why a sheet can never open part way up the screen
+  or leave a band of empty space below the bar.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
 - If Facebook answers with a security check (it does this to IPs that request a

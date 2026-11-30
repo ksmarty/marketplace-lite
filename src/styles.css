@@ -26,13 +26,16 @@ body,
   height: 100%;
 }
 
-/* The document never scrolls: the app is one screen tall and the list has its
-   own scroller. A scrolled document is what let a drag on a listing's footer
-   move the whole sheet, and what could leave a sheet sitting part way up the
-   screen on iOS, where a fixed overlay is measured against the layout viewport
-   the page has scrolled past. */
+/* The document is not a scroller at all: the app is one screen tall and the
+   feed has its own scroller. Pinning the body to the viewport is what stops
+   iOS from rubber-banding the whole app when a drag starts on a listing's
+   footer — overflow alone still lets WebKit bounce the page, which is what
+   lifted the sheet and left a band of empty space at the bottom. */
 body {
+  position: fixed;
+  inset: 0;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -791,6 +794,10 @@ body.sheet-open {
 .sheet {
   position: fixed;
   inset: 0;
+  /* Same reason as .app: the foot is fixed to the viewport, so the sheet it
+     belongs to has to reach the same edge or the bar floats above a gap. */
+  height: 100vh;
+  height: 100dvh;
   z-index: 40;
   background: var(--bg);
   display: flex;
@@ -1019,6 +1026,10 @@ body.sheet-open {
   right: 0;
   bottom: 0;
   z-index: 3;
+  /* A swipe that starts on the bar belongs to nothing: there is no scroller
+     under it, and letting the gesture through is what bounced the page. */
+  touch-action: none;
+  overscroll-behavior: none;
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
@@ -1302,9 +1313,14 @@ body.sheet-open {
 
 .app {
   height: 100%;
+  /* dvh, not a percentage: it follows the viewport the user can actually see,
+     so the shell never ends short of the screen when browser chrome shows or
+     hides. The percentage first is the fallback for anything without dvh. */
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* Close button lives in a floating bar: top right, and stays there while

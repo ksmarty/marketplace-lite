@@ -194,6 +194,8 @@ async function main() {
           JSON.stringify({ cookie: "stub", name: "Test", userId: "1", city: "Toronto", addedAt: Date.now() }),
         );
         localStorage.setItem("ml.prefs", JSON.stringify({ city: "Toronto", radius: 0, ageDays: 0, sendMode: "app" }));
+        // Last card only, so the sheet checks still open a card with no thread.
+        localStorage.setItem("ml.messaged", JSON.stringify({ "1011": { at: Date.now(), sellerId: "9" } }));
       } catch {
         // A cross-origin frame gets its own script run and no storage.
       }
@@ -298,15 +300,27 @@ async function main() {
 
   // The body must not be frozen to stop the list scrolling: iOS measures fixed
   // overlays against a `position: fixed` body and lifts them off the bottom.
-  const bodyLock = await page.evaluate(() => ({
-    position: getComputedStyle(document.body).position,
-    top: document.body.style.top,
-    open: document.body.classList.contains("sheet-open"),
-  }));
+  // The body is pinned to the viewport so iOS cannot bounce the app, but it
+  // must never be shifted by a scroll offset — an offset body is what made a
+  // fixed overlay measure from the wrong edge and float the action bar.
+  const bodyLock = await page.evaluate(() => {
+    const box = document.body.getBoundingClientRect();
+    const app = document.querySelector(".app").getBoundingClientRect();
+    return {
+      position: getComputedStyle(document.body).position,
+      top: document.body.style.top,
+      offset: Math.round(box.top),
+      appTop: Math.round(app.top),
+      appBottom: Math.round(app.bottom),
+      viewport: innerHeight,
+    };
+  });
   check(
-    "the page behind the sheet is not frozen",
-    bodyLock.open && bodyLock.position !== "fixed" && bodyLock.top === "",
-    `sheet-open ${bodyLock.open}, position ${bodyLock.position}, top ${JSON.stringify(bodyLock.top)}`,
+    "the page behind the sheet keeps the same viewport",
+    bodyLock.position === "fixed" && bodyLock.top === "" && bodyLock.offset === 0
+      && bodyLock.appTop === 0 && Math.abs(bodyLock.appBottom - bodyLock.viewport) <= 1,
+    `position ${bodyLock.position}, top ${JSON.stringify(bodyLock.top)}, body ${bodyLock.offset}, `
+      + `app ${bodyLock.appTop}..${bodyLock.appBottom} of ${bodyLock.viewport}`,
   );
 
   // The message dialog is anchored to the bottom too, so its own inset has to
@@ -446,13 +460,20 @@ async function main() {
     const after = await page.evaluate(() => {
       const rect = document.querySelector(".sheet").getBoundingClientRect();
       const scroller = document.querySelector(".sheet-scroll");
+      const foot = document.querySelector(".sheet-foot");
       return {
         top: Math.round(rect.top),
         bottom: Math.round(rect.bottom),
         list: scroller ? Math.round(scroller.scrollTop) : -1,
         doc: Math.round(window.scrollY),
+        touch: foot ? getComputedStyle(foot).touchAction : null,
       };
     });
+    check(
+      "the action bar swallows drags",
+      after.touch === "none",
+      `touch-action ${after.touch}`,
+    );
     check(
       "dragging the footer moves nothing",
       after.top === 0 && Math.abs(after.bottom - box.viewport) <= 1 && after.doc === 0 && after.list === 0,
@@ -463,6 +484,17 @@ async function main() {
   } else {
     check("a listing opened after scrolling still fills the screen", false, "no card was on screen to tap");
   }
+
+  // A listing you messaged about was necessarily opened, so the eye has to be
+  // there even though nothing ever wrote it to the viewed list.
+  const seenRule = await page.evaluate(() => {
+    const card = document.querySelector('.card[data-id="1011"]');
+    return {
+      msg: Boolean(card?.querySelector(".badge.msg")),
+      seen: Boolean(card?.querySelector(".badge.seen")),
+    };
+  });
+  check("messaged counts as seen", seenRule.msg && seenRule.seen, `messaged ${seenRule.msg}, viewed ${seenRule.seen}`);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("no horizontal overflow", overflow <= 0, `${overflow}px`);

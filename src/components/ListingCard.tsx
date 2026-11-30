@@ -24,6 +24,7 @@ export default function ListingCard({
     card.area && card.area !== card.city ? card.area : card.place || card.city || "";
   return (
     <div
+      data-id={card.id}
       className={[
         "card",
         viewed ? "is-viewed" : "",
