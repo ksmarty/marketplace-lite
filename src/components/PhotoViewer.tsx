@@ -53,6 +53,8 @@ export default function PhotoViewer({
   const [chrome, setChrome] = useState(true);
 
   const zoomed = view.scale > 1.01;
+  // One photo has nowhere to swipe to, so the strip must not move at all.
+  const single = photos.length <= 1;
 
   useEffect(() => {
     const el = stage.current;
@@ -234,7 +236,7 @@ export default function PhotoViewer({
       return;
     }
 
-    if (Math.abs(dx) > size.w * SWIPE_FRACTION) {
+    if (!single && Math.abs(dx) > size.w * SWIPE_FRACTION) {
       // A drag left shows the next photo, a drag right the previous one.
       const forward = dx < 0;
       if (start.moved && (forward ? index < photos.length - 1 : index > 0)) {
@@ -250,6 +252,14 @@ export default function PhotoViewer({
 
   return (
     <div className="viewer">
+      {/* The photo itself, blurred, fills the screen behind the safe area, so
+          the bars above the dynamic island and below the home indicator read as
+          part of the picture rather than as black space. */}
+      <div
+        className="viewer-blur"
+        style={{ backgroundImage: `url(${imageUrl(photos[index]) || ""})` }}
+        aria-hidden="true"
+      />
       <div
         className={`viewer-stage${zoomed ? " is-zoomed" : ""}`}
         ref={stage}

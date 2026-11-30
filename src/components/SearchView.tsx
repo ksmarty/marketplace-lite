@@ -326,7 +326,6 @@ export default function SearchView({
   });
 
   const visible = items.filter((item) => !(item.id in hidden));
-  const hiddenCount = items.length - visible.length;
   const city = area?.city || prefs.city || "Area";
 
   return (
@@ -480,7 +479,6 @@ export default function SearchView({
               {visible.length}
               {loadingMore ? "+" : ""} listings
             </span>
-            {hiddenCount > 0 ? <span>{hiddenCount} hidden</span> : null}
           </div>
         ) : null}
 

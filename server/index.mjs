@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { submitCode, startLogin, shutdown } from "./auth.mjs";
-import { citySuggestions, clearBlock, fetchImage, item, search, sessionInfo } from "./fb.mjs";
+import { citySuggestions, clearBlock, fetchImage, item, messagedFor, search, sessionInfo } from "./fb.mjs";
 import { readThread, sendMessage, threadExists } from "./messenger.mjs";
 import { browserState } from "./browser.mjs";
 import {
@@ -203,7 +203,16 @@ app.get("/api/messaged", async (req, res) => {
     }
     let job = threadChecksInFlight.get(key);
     if (!job) {
-      job = threadExists({ cookie, listingId, sellerId }).finally(() => {
+      /*
+       * The item payload states it outright: `all_message_threads.is_empty` is
+       * false exactly when a thread exists, and it arrives with the listing we
+       * were going to fetch anyway. Driving the browser to read a button label
+       * is only the fallback, for a seller with no listing id to ask about.
+       */
+      job = (listingId
+        ? messagedFor(listingId, cookie)
+        : threadExists({ cookie, listingId, sellerId })
+      ).finally(() => {
         threadChecksInFlight.delete(key);
       });
       threadChecksInFlight.set(key, job);

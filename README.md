@@ -22,16 +22,26 @@ yourself, and only if you switch that on.
   truncates the city name.
 - Infinite scroll. Each scroll pulls another slice from a different sort order,
   then from the neighbouring cities inside your radius.
-- Photos fill the frame, swipe between each other under the finger, pinch to
-  zoom up to 6x and pan while zoomed; a double tap zooms in and out, one tap
-  hides the chrome. The detail sheet shows the description, seller rating, map
-  and how long ago it was posted ("Yesterday", "2 Weeks", "5 Months"), with the
-  place Facebook attaches ("Toronto, ON"), not just the city.
-- Every listing you open is remembered as viewed — a card carries a *Seen* badge
-  in its photo corner and a dimmed title. A *Messaged* pill covers threads
-  started outside the app too: the app asks each listing's own message control
-  ("Message again" versus "Send message to …") in the background, once per
-  listing, and keeps the answer.
+- Photos open over the screen but inside the safe area — under the dynamic
+  island, above the home indicator — with the same shot blurred behind them, so
+  nothing is cropped differently from the thumbnail. Swipe between them under
+  the finger, pinch to zoom up to 6x and pan while zoomed; a double tap zooms in
+  and out, one tap hides the chrome. One photo does not page at all.
+- The detail sheet says what it is doing while it loads, then shows the
+  description, seller rating, map and how long ago it was posted ("Yesterday",
+  "2 Weeks", "5 Months"), with the place Facebook attaches ("Toronto, ON").
+  The map is a picture, not a second app: a tap opens Google Maps directly
+  through an anchor laid over it, and a line under it says whether the pin is
+  the seller's own area or just the middle of their city.
+- Card layout puts the price, the title and then the place on the bottom edge,
+  with the slack above it. The pin button owns the top right corner, the
+  *Messaged* pill the top left, the age the bottom left and the viewed eye the
+  bottom right — nothing sits under anything else.
+- Every listing you open is remembered as viewed — a card carries an eye badge
+  in its photo corner and a dimmed title. The *Messaged* pill covers threads
+  started outside the app too: a listing's own payload carries
+  `all_message_threads.is_empty`, so one server-rendered fetch answers it — no
+  browser round trip, and the answer is cached per listing.
 - Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
   in Settings, alongside Viewed and Messaged.
 - Recent searches and city suggestions are full-width rows, so a long place
@@ -243,14 +253,18 @@ Notes and limits, all measured:
 ## API
 
 Everything is a read except `POST /api/message`, which only runs when you turn
-on *Send from app*. Pass the session as `x-fb-cookie` (or `?cookie=`).
+on *Send from app*. `GET /api/item/:id` is the interesting one: it returns the
+seller's own pin (`location` / `item_location` in the listing, not the city
+centre), `coords.source` = `listing` or `city`, and `messaged` straight from the
+listing's `all_message_threads.is_empty`. Pass the session as `x-fb-cookie` (or `?cookie=`).
 
 | endpoint                     | purpose                                  |
 | ---------------------------- | ---------------------------------------- |
 | `GET /api/health`            | liveness                                  |
 | `GET /api/browser`           | is the shared browser up? (UI "starting…") |
 | `GET /api/search?q=&city=&sort=&radius=&age=&page=&free=` | listings for a city (`sort` = `auto\|new\|price_asc\|price_desc`, `free=0` hides free) |
-| `GET /api/item/:id`          | photos, description, seller, map for one listing |
+| `GET /api/item/:id`          | photos, description, seller, map pin, messaged flag for one listing |
+| `GET /api/messaged?listingId=&sellerId=` | is there already a thread about this listing?        |
 | `GET /api/thread?listingId=&sellerId=` | the Messenger conversation, if any |
 | `GET /api/cities?q=`         | city typeahead                            |
 | `GET /api/img?u=`            | image proxy with cookies                  |

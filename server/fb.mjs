@@ -689,31 +689,37 @@ export async function item(id, cookie) {
   const chosen = mergeObjects(mergeObjects(sameId, photosObj), primary);
 
   // Seller rating and the coarse map point live in their own objects on the
-  // item page: `seller_stats` holds the five-star average, `latitude` is the
-  // city centre Facebook associates with the listing.
+  // item page: `seller_stats` holds the five-star average, while `latitude`
+  // here is the city centre Facebook associates with the listing — the last
+  // resort when the listing object has no pin of its own.
   const stats = objectWith(html, "seller_stats");
   const ratingSource =
     (stats && stats.five_star_ratings_average != null ? stats : null) ??
     objectWith(html, "five_star_ratings_average");
   const point = objectWith(html, "latitude");
   const place = objectWith(html, "location_text");
-  const extras = {
-    rating:
-      ratingSource && ratingSource.five_star_ratings_average != null
-        ? {
-            average: Number(ratingSource.five_star_ratings_average),
-            count: Number(ratingSource.five_star_total_rating_count_by_role ?? 0),
-          }
-        : null,
-    coords:
-      point && Number(point.latitude) && Number(point.longitude)
-        ? { lat: Number(point.latitude), lon: Number(point.longitude) }
-        : null,
-    place: (place && place.location_text && place.location_text.text) || null,
-  };
+  const rating =
+    ratingSource && ratingSource.five_star_ratings_average != null
+      ? {
+          average: Number(ratingSource.five_star_ratings_average),
+          count: Number(ratingSource.five_star_total_rating_count_by_role ?? 0),
+        }
+      : null;
+  const placeText = (place && place.location_text && place.location_text.text) || null;
+  const cityPoint =
+    point && Number(point.latitude) && Number(point.longitude)
+      ? { lat: Number(point.latitude), lon: Number(point.longitude) }
+      : null;
   const detail = (o) => {
     const base = toDetail(o, id);
-    return { ...base, ...extras, place: extras.place || base.place || null };
+    // `source` is what lets the sheet say whether the pin is the area the
+    // seller chose or just the middle of their city.
+    const coords = base.pin
+      ? { ...base.pin, source: "listing" }
+      : cityPoint
+        ? { ...cityPoint, source: "city" }
+        : null;
+    return { ...base, rating, coords, place: placeText || base.place || null };
   };
 
   if (chosen && chosen.marketplace_listing_title) return detail(chosen);
@@ -723,6 +729,21 @@ export async function item(id, cookie) {
   const err = new Error("listing not found");
   err.status = 404;
   throw err;
+}
+
+/**
+ * Whether a thread already exists for this listing, straight from the item
+ * payload. One server-rendered fetch instead of a browser round trip, and it
+ * answers for threads started outside this app too — the flag is the account's
+ * own history, not something the app recorded.
+ */
+export async function messagedFor(id, cookie) {
+  try {
+    const detail = await item(id, cookie);
+    return typeof detail.messaged === "boolean" ? detail.messaged : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function sessionInfo(cookie) {

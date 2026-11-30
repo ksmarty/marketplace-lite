@@ -196,9 +196,26 @@ export function toCard(o) {
 export function toDetail(o, fallbackId) {
   const base = toCard(o);
   const photos = photoUris(o);
+  /*
+   * The listing object carries its own map point, separate from the city the
+   * search feed knows about: `location` (and its twin `item_location`) is the
+   * area the seller picked, rounded to a couple of kilometres. Falling back to
+   * the city centre is what made every listing look like it was posted in the
+   * middle of town.
+   */
+  const lat = Number(o?.location?.latitude ?? o?.item_location?.latitude);
+  const lon = Number(o?.location?.longitude ?? o?.item_location?.longitude);
+  /*
+   * `all_message_threads.is_empty` is the only server-side answer to "have I
+   * talked to this seller about this listing": false means a thread exists.
+   * Absent on older payloads, so it stays null rather than guessing false.
+   */
+  const threads = o?.all_message_threads;
   return {
     ...base,
     id: base.id || String(fallbackId),
+    pin: Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null,
+    messaged: threads && typeof threads.is_empty === "boolean" ? !threads.is_empty : null,
     description:
       (o?.redacted_description?.text && String(o.redacted_description.text)) ||
       o?.description ||

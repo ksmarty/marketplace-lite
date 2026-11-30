@@ -502,6 +502,7 @@ img {
 }
 
 .card {
+  position: relative;
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -549,10 +550,12 @@ img {
   color: #e9e9ee;
 }
 
+/* Top left: the pin button owns the top right corner, the age the bottom left
+   and the viewed eye the bottom right. */
 .pill {
   position: absolute;
   top: 7px;
-  right: 7px;
+  left: 7px;
   background: rgba(47, 124, 246, 0.92);
   border-radius: 999px;
   padding: 3px 8px;
@@ -609,6 +612,9 @@ img {
 }
 
 .card .meta {
+  /* The meta box takes the rest of the card so the location can sit on the
+     bottom edge; the slack ends up above it instead of under it. */
+  flex: 1;
   padding: 9px 10px 11px;
   display: flex;
   flex-direction: column;
@@ -631,6 +637,8 @@ img {
 }
 
 .card .city {
+  margin-top: auto;
+  padding-top: 1px;
   font-size: 11.5px;
   color: var(--muted);
   overflow: hidden;
@@ -711,6 +719,8 @@ body.sheet-open {
   animation: sheet-in 0.22s ease;
   max-width: 720px;
   margin: 0 auto;
+  /* The bar and the photos start under the island instead of behind it. */
+  padding-top: var(--safe-top);
 }
 
 @keyframes sheet-in {
@@ -891,7 +901,9 @@ body.sheet-open {
 .sheet-actions {
   display: flex;
   gap: 8px;
-  padding: 10px 14px calc(10px + var(--safe-bottom));
+  /* max(), not a sum: the inset already covers the indicator, so adding a
+     further 10px on top of it is what left the bar sitting in empty space. */
+  padding: 10px 14px max(10px, var(--safe-bottom));
   border-top: 1px solid var(--border);
   background: rgba(10, 10, 12, 0.92);
   backdrop-filter: blur(18px);
@@ -1156,7 +1168,7 @@ body.sheet-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(10px + var(--safe-top)) 12px 0;
+  padding: 10px 12px 0;
   pointer-events: none;
 }
 
@@ -1235,22 +1247,34 @@ body.sheet-open {
   color: var(--muted);
 }
 
-.map {
-  position: relative;
+.map-wrap {
   margin: 16px 0 4px;
 }
 
-/* The embed is a picture here, not a control: an embedded Google map inside
-   iOS Safari opens a second tab that then bounces to the Maps app, which is
-   the black flash. The tap goes to our own button instead. */
+.map {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* The frame is a picture, not a control. The tap lands on the anchor laid over
+   it, so iOS follows Google Maps' universal link straight into the app; letting
+   the embed answer the click is what opened a blank tab first. */
 .map iframe {
   display: block;
   width: 100%;
   height: 170px;
   border: 0;
-  border-radius: 14px;
   filter: grayscale(0.25);
   pointer-events: none;
+}
+
+.map-hit {
+  position: absolute;
+  inset: 0;
+  display: block;
+  color: inherit;
+  text-decoration: none;
 }
 
 .map-open {
@@ -1268,6 +1292,27 @@ body.sheet-open {
   color: #fff;
   font-size: 12.5px;
   font-weight: 600;
+}
+
+/* Which pin this is: the area the seller chose, or just the middle of town. */
+.map-note {
+  margin-top: 7px;
+  padding-left: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.map-note-dim {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.detail-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .map-pin {
@@ -1532,9 +1577,24 @@ body.sheet-open {
   animation: fade 0.16s ease;
 }
 
+/* The blurred copy of the current photo, behind everything, so the strip above
+   the dynamic island and below the home indicator belongs to the picture
+   instead of being black. */
+.viewer-blur {
+  position: absolute;
+  inset: -12% 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(26px) saturate(1.15);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* The photo itself lives inside the safe area: the stage starts under the
+   dynamic island and stops above the home indicator. */
 .viewer-stage {
   position: absolute;
-  inset: 0;
+  inset: var(--safe-top) 0 var(--safe-bottom);
   overflow: hidden;
   touch-action: none;
   user-select: none;
@@ -1557,13 +1617,14 @@ body.sheet-open {
   overflow: hidden;
 }
 
-/* Cover, not contain: the photos are near square and the stage is 756 tall,
-   so containing them left a black band above and below every picture. */
+/* Contain, not cover: the thumbnail is cropped square, so covering again in the
+   viewer cropped a different edge of the same photo and the picture appeared to
+   change on tap. The blurred backdrop fills whatever is left over. */
 .viewer-slide img {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   transform-origin: center center;
   user-select: none;
   -webkit-user-drag: none;
@@ -1572,7 +1633,7 @@ body.sheet-open {
 
 .viewer-top {
   position: absolute;
-  top: 0;
+  top: var(--safe-top);
   left: 0;
   right: 0;
   z-index: 2;
@@ -1580,7 +1641,7 @@ body.sheet-open {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(10px + var(--safe-top)) 12px 18px;
+  padding: 8px 12px 18px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0));
   transition: opacity 0.18s ease;
 }
@@ -1617,12 +1678,12 @@ body.sheet-open {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--safe-bottom);
   z-index: 2;
   display: flex;
   gap: 6px;
   justify-content: center;
-  padding: 22px 0 calc(16px + var(--safe-bottom));
+  padding: 22px 0 16px;
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
   transition: opacity 0.18s ease;
 }

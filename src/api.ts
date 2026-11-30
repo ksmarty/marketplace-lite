@@ -29,8 +29,11 @@ export type Detail = Card & {
   delivery: string[];
   seller: { id: string | null; name: string | null };
   rating?: Rating | null;
-  coords?: { lat: number; lon: number } | null;
+  /** `source` says whether this is the seller's own pin or the middle of their city. */
+  coords?: { lat: number; lon: number; source?: "listing" | "city" } | null;
   place?: string | null;
+  /** True when a thread about this listing already exists, whoever started it. */
+  messaged?: boolean | null;
 };
 
 export type Area = {
