@@ -81,6 +81,21 @@ export default function DetailSheet({
   const onMessagedRef = useRef(onMessaged);
   onMessagedRef.current = onMessaged;
   const touch = useRef<{ x: number; y: number; fromGallery: boolean } | null>(null);
+  // iOS sizes a fixed overlay from the layout viewport, which can be shorter
+  // than the part of the screen the user can see. Pinning the foot to the
+  // viewport and padding the scroller by its measured height keeps the action
+  // bar on the bottom edge instead of leaving a band of empty space below it.
+  const foot = useRef<HTMLDivElement | null>(null);
+  const [footHeight, setFootHeight] = useState(0);
+  useEffect(() => {
+    const node = foot.current;
+    if (!node) return undefined;
+    const measure = () => setFootHeight(node.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   // A prefilled message is a convenience, not a decision: an unedited one asks
   // before it goes out, an edited one does not.
   const edited = draft.trim() !== defaultDraft.trim();
@@ -192,7 +207,10 @@ export default function DetailSheet({
         </button>
       </div>
 
-      <div className="sheet-scroll">
+      <div
+        className="sheet-scroll"
+        style={footHeight ? { paddingBottom: footHeight + 12 } : undefined}
+      >
         <div className="gallery">
           <div
             className="gallery-track"
@@ -340,6 +358,7 @@ export default function DetailSheet({
         </div>
       </div>
 
+      <div className="sheet-foot" ref={foot}>
       {canSend ? (
         <div className="composer">
           <textarea
@@ -401,6 +420,7 @@ export default function DetailSheet({
             Open chat
           </button>
         ) : null}
+      </div>
       </div>
 
       {zoomed && photos.length ? (

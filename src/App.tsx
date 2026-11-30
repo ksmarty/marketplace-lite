@@ -33,19 +33,16 @@ export default function App() {
 
   useBackClose(Boolean(top), pop);
 
-  // A sheet sits over the list; without this the page behind it still scrolls
-  // under the finger while you read a listing.
+  // A sheet sits over the list and is opaque, so the list behind it only has to
+  // stop chaining its scroll into the page. It used to be frozen with a
+  // `position: fixed` body plus the scroll offset, but iOS then draws fixed
+  // overlays against that frozen body, which pushed the action bar up off the
+  // bottom of the screen.
   useEffect(() => {
     if (!top) return undefined;
     const { body } = document;
-    const y = window.scrollY;
     body.classList.add("sheet-open");
-    body.style.top = `${-y}px`;
-    return () => {
-      body.classList.remove("sheet-open");
-      body.style.top = "";
-      window.scrollTo(0, y);
-    };
+    return () => body.classList.remove("sheet-open");
   }, [top]);
 
   useEffect(() => {

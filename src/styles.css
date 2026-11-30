@@ -701,12 +701,11 @@ img {
 
 /* ---------- detail sheet ---------- */
 
+/* No `position: fixed` here: freezing the body makes iOS measure fixed
+   overlays against it, which lifted the listing's action bar off the bottom. */
 body.sheet-open {
-  position: fixed;
-  left: 0;
-  right: 0;
   overflow: hidden;
-  width: 100%;
+  overscroll-behavior: none;
 }
 
 .sheet {
@@ -733,6 +732,7 @@ body.sheet-open {
 .sheet-scroll {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding-bottom: 12px;
 }
@@ -926,6 +926,22 @@ body.sheet-open {
 .sheet-actions > .icon-btn svg {
   width: 20px;
   height: 20px;
+}
+
+/* The foot of a listing is pinned to the viewport, not to the sheet's own box:
+   iOS sizes a fixed overlay from the layout viewport, which can be shorter than
+   the screen the user is looking at, and the action bar then floats above a
+   band of empty space. The scroller is padded by the measured height so the
+   text still ends above the bar. */
+.sheet-foot {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 .messaged-note {

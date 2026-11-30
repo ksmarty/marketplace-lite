@@ -263,6 +263,44 @@ async function main() {
     `padding ${bar.padding}, button bottom ${bar.button}, limit ${bar.viewport - SAFE_BOTTOM}`,
   );
 
+  // iOS can size a fixed overlay from a shorter layout viewport than the screen
+  // the user sees, which used to leave the action bar floating above a band of
+  // empty space. Shrinking the sheet here reproduces exactly that shape: the bar
+  // must follow the viewport, not the sheet's own box.
+  const shortSheet = await page.evaluate(() => {
+    const sheet = document.querySelector(".sheet");
+    sheet.style.height = "60vh";
+    sheet.style.bottom = "auto";
+    const actions = document.querySelector(".sheet-actions").getBoundingClientRect();
+    const foot = document.querySelector(".sheet-foot");
+    const out = {
+      viewport: innerHeight,
+      bottom: +actions.bottom.toFixed(1),
+      position: foot ? getComputedStyle(foot).position : null,
+    };
+    sheet.style.height = "";
+    sheet.style.bottom = "";
+    return out;
+  });
+  check(
+    "action bar stays on the screen edge when the sheet is short",
+    shortSheet.position === "fixed" && Math.abs(shortSheet.bottom - shortSheet.viewport) <= 1,
+    `foot position ${shortSheet.position}, actions bottom ${shortSheet.bottom}, viewport ${shortSheet.viewport}`,
+  );
+
+  // The body must not be frozen to stop the list scrolling: iOS measures fixed
+  // overlays against a `position: fixed` body and lifts them off the bottom.
+  const bodyLock = await page.evaluate(() => ({
+    position: getComputedStyle(document.body).position,
+    top: document.body.style.top,
+    open: document.body.classList.contains("sheet-open"),
+  }));
+  check(
+    "the page behind the sheet is not frozen",
+    bodyLock.open && bodyLock.position !== "fixed" && bodyLock.top === "",
+    `sheet-open ${bodyLock.open}, position ${bodyLock.position}, top ${JSON.stringify(bodyLock.top)}`,
+  );
+
   // A real click proves the hit test, not just the geometry.
   await page.locator(".sheet-bar .icon-btn").click({ timeout: 4000 });
   const pinned = await page.locator(".sheet-bar button[aria-label='Unpin listing']").count();
