@@ -126,12 +126,6 @@ export default function DetailSheet({
     }
   };
 
-  const scrollToPhoto = (next: number) => {
-    setPhotoIndex(next);
-    const track = gallery.current;
-    if (track) track.scrollTo({ left: next * track.clientWidth, behavior: "smooth" });
-  };
-
   return (
     <div
       className="sheet"
@@ -358,10 +352,9 @@ export default function DetailSheet({
       {zoomed && photos.length ? (
         <PhotoViewer
           photos={photos}
-          index={Math.min(photoIndex, photos.length - 1)}
+          startIndex={Math.min(photoIndex, photos.length - 1)}
           title={detail?.title || card.title}
           onClose={() => setZoomed(false)}
-          onIndex={scrollToPhoto}
         />
       ) : null}
     </div>

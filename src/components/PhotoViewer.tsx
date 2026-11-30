@@ -9,22 +9,21 @@ const MAX = 6;
  *
  * Swiping is left to the browser: the photos sit in a real scroll container
  * with x scroll-snapping, so a drag follows the finger and settles exactly once
- * — no hand-written transform that can fight the gesture. Nothing zooms or pans
- * until the photo is tapped; after a tap one finger pans and two pinch, and a
- * tap again puts it back at fit.
+ * — no hand-written transform that can fight the gesture, and no callback back
+ * into the parent, so nothing can scroll the strip out from under the finger.
+ * Nothing zooms or pans until the photo is tapped; after a tap one finger pans
+ * and two pinch, and a tap again puts it back at fit.
  */
 export default function PhotoViewer({
   photos,
-  index,
+  startIndex,
   title,
   onClose,
-  onIndex,
 }: {
   photos: string[];
-  index: number;
+  startIndex: number;
   title: string;
   onClose: () => void;
-  onIndex: (next: number) => void;
 }) {
   const track = useRef<HTMLDivElement | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -34,6 +33,7 @@ export default function PhotoViewer({
   const pan = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
 
   const [width, setWidth] = useState(0);
+  const [index, setIndex] = useState(startIndex);
   const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
   const zoomed = view.scale > 1.01;
 
@@ -48,18 +48,13 @@ export default function PhotoViewer({
     return () => observer.disconnect();
   }, []);
 
-  // Open on the photo that was tapped, without animating in from the first one.
+  // Land on the photo that was tapped, and stay there: this runs only when the
+  // width becomes known (or changes on rotation), never in response to a swipe.
   useEffect(() => {
     const node = track.current;
     if (!node || !width) return;
-    node.scrollTo({ left: index * width, behavior: "auto" });
-    // Only when the width becomes known, or the photo changes from outside.
-  }, [width, index]);
-
-  // Leave zoom when the photo changes.
-  useEffect(() => {
-    setView({ scale: 1, x: 0, y: 0 });
-  }, [index]);
+    node.scrollTo({ left: startIndex * width, behavior: "auto" });
+  }, [width, startIndex]);
 
   const onScroll = useCallback(() => {
     const node = track.current;
@@ -67,21 +62,24 @@ export default function PhotoViewer({
     if (settle.current) window.clearTimeout(settle.current);
     settle.current = window.setTimeout(() => {
       const next = Math.max(0, Math.min(photos.length - 1, Math.round(node.scrollLeft / width)));
-      if (next !== index) onIndex(next);
-    }, 120);
-  }, [index, onIndex, photos.length, width, zoomed]);
+      setIndex((cur) => {
+        if (cur === next) return cur;
+        setView({ scale: 1, x: 0, y: 0 });
+        return next;
+      });
+    }, 110);
+  }, [photos.length, width, zoomed]);
 
   const toggleZoom = () => {
     setView(zoomed ? { scale: 1, x: 0, y: 0 } : { scale: ZOOM, x: 0, y: 0 });
   };
 
   const clamp = (next: { scale: number; x: number; y: number }) => {
-    const limitX = Math.max(0, (width * (next.scale - 1)) / 2);
-    const limitY = Math.max(0, (width * (next.scale - 1)) / 2);
+    const limit = Math.max(0, (width * (next.scale - 1)) / 2);
     return {
       scale: Math.max(1, Math.min(MAX, next.scale)),
-      x: Math.max(-limitX, Math.min(limitX, next.x)),
-      y: Math.max(-limitY, Math.min(limitY, next.y)),
+      x: Math.max(-limit, Math.min(limit, next.x)),
+      y: Math.max(-limit, Math.min(limit, next.y)),
     };
   };
 
@@ -101,15 +99,18 @@ export default function PhotoViewer({
   const onPointerMove = (e: React.PointerEvent) => {
     if (!zoomed || !pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (gesture.current && pointers.current.size >= 2) {
+    const pinch = gesture.current;
+    if (pinch && pointers.current.size >= 2) {
       const [a, b] = [...pointers.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      setView((cur) => clamp({ ...cur, scale: (gesture.current as { scale: number }).scale * (dist / (gesture.current as { dist: number }).dist) }));
+      setView((cur) => clamp({ ...cur, scale: pinch.scale * (dist / pinch.dist) }));
       return;
     }
-    if (pan.current) {
-      const { px, py, x, y } = pan.current;
-      setView((cur) => clamp({ ...cur, x: x + (e.clientX - px), y: y + (e.clientY - py) }));
+    const start = pan.current;
+    if (start) {
+      setView((cur) =>
+        clamp({ ...cur, x: start.x + (e.clientX - start.px), y: start.y + (e.clientY - start.py) }),
+      );
     }
   };
 
@@ -118,7 +119,7 @@ export default function PhotoViewer({
     if (pointers.current.size < 2) gesture.current = null;
     if (pointers.current.size === 0) pan.current = null;
     // Pinching back under fit drops the zoom instead of leaving a 0.8x photo.
-    if (zoomed && view.scale < 1.05) setView({ scale: 1, x: 0, y: 0 });
+    if (view.scale < 1.05 && view.scale !== 1) setView({ scale: 1, x: 0, y: 0 });
   };
 
   return (
