@@ -113,9 +113,17 @@ export async function peek(id) {
   return describe();
 }
 
-export async function snapshot(id) {
+export async function snapshot(id, { fresh = false } = {}) {
   const s = sessionFor(id);
   if (!s) return null;
+  if (fresh) {
+    // The checkpoint renders its form after the first paint, so a plain
+    // screenshot can catch the skeleton instead of the buttons. Ask again a
+    // little later and wait for the network to go quiet first.
+    const { page } = s;
+    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+  }
   return s.page.screenshot({ type: "png" });
 }
 

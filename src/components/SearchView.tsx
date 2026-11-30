@@ -1,4 +1,4 @@
-import { ArrowUpDown, Clock, MapPin, Menu, Tag, TagX } from "lucide-react";
+import { ArrowUpDown, Clock, DollarSign, EyeOff, MapPin, Menu, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, blockedUntil, isSessionError, type Area, type Card } from "../api";
 import {
@@ -281,13 +281,18 @@ export default function SearchView({
     setPicker(null);
   });
 
-  const visible = items.filter((item) => !(item.id in hidden));
-  const city = area?.city || prefs.city || "Area";
+  const visible = items.filter(
+    (item) => !(item.id in hidden) && !(prefs.hideViewed && item.id in viewed),
+  );
+  // The chip names the city that was picked, not the one that came back: while
+  // a request is in flight there is no answer yet, and "Area" says nothing.
+  const city = prefs.city || area?.city || "Area";
 
   return (
     <div className="search-view">
       <header className="topbar">
         <div className="search-row">
+          <div className="search-field">
           <input
             className="search-input"
             type="search"
@@ -305,6 +310,21 @@ export default function SearchView({
               }
             }}
           />
+          {text ? (
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="Clear search"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setText("");
+                input.current?.focus();
+              }}
+            >
+              <X size={15} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          ) : null}
+          </div>
           <button className="icon" aria-label="You" onClick={onOpenSettings}>
             <Menu size={19} strokeWidth={1.9} aria-hidden="true" />
           </button>
@@ -348,18 +368,24 @@ export default function SearchView({
               title={prefs.hideFree ? "Free hidden" : "No free"}
               onClick={() => setPrefs({ hideFree: !prefs.hideFree })}
             >
-              {prefs.hideFree ? (
-                <TagX className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
-              ) : (
-                <Tag className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
-              )}
+              <span className="chip-icon strike">
+                <DollarSign size={17} strokeWidth={1.8} aria-hidden />
+              </span>
+            </button>
+            <button
+              className={`chip icon${prefs.hideViewed ? " on" : ""}`}
+              aria-label={prefs.hideViewed ? "Viewed listings hidden" : "Hide viewed listings"}
+              title={prefs.hideViewed ? "Viewed hidden" : "No seen"}
+              onClick={() => setPrefs({ hideViewed: !prefs.hideViewed })}
+            >
+              <EyeOff className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
             </button>
             {loading ? <span className="spinner" /> : null}
           </div>
         </div>
 
         {historyOpen && history.length ? (
-          <div className="history-list">
+          <div className="history-list solo">
             {history.map((term) => (
               <button
                 key={term}
@@ -379,7 +405,7 @@ export default function SearchView({
         ) : null}
       </header>
 
-      <main className="results">
+      <main className={`results${historyOpen ? " is-behind" : ""}`}>
         {sessionDead ? (
           <div className="notice">
             <p>Facebook signed this session out. Sign in again to keep browsing.</p>

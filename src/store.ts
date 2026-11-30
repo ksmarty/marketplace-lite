@@ -17,6 +17,8 @@ export type Prefs = {
   sort: Sort;
   /** Skip listings whose price is Free. */
   hideFree: boolean;
+  /** Skip listings that have already been opened. */
+  hideViewed: boolean;
   query: string;
   /** Kilometres; 0 means any distance. */
   radius: number;
@@ -42,6 +44,7 @@ export const DEFAULT_PREFS: Prefs = {
   sort: "auto",
   query: "",
   hideFree: false,
+  hideViewed: false,
   radius: 0,
   ageDays: 0,
   sendMode: "handoff",

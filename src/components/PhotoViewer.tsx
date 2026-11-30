@@ -25,6 +25,7 @@ function distance(a: { x: number; y: number }, b: { x: number; y: number }) {
  *   two fingers           → pinch to zoom, around the point between them
  *   one finger, zoomed    → pan, clamped to the photo
  *   double tap            → zoom in on that spot, or back to fill
+ *   swipe down, unzoomed  → back to the listing
  *   single tap            → hide or show the chrome
  */
 export default function PhotoViewer({
@@ -50,6 +51,9 @@ export default function PhotoViewer({
   const [index, setIndex] = useState(Math.min(Math.max(startIndex, 0), photos.length - 1));
   const [view, setView] = useState<View>(REST);
   const [drag, setDrag] = useState(0);
+  // Vertical pull, only while the photo is whole. Nothing else can move the page
+  // here (touch-action is none), so a downward drag has to mean "go back".
+  const [lift, setLift] = useState(0);
   const [animating, setAnimating] = useState(false);
   const [chrome, setChrome] = useState(true);
 
@@ -194,8 +198,12 @@ export default function PhotoViewer({
     if (swipe.current) {
       const dx = event.clientX - swipe.current.x;
       const dy = event.clientY - swipe.current.y;
-      if (Math.abs(dx) > 6) swipe.current.moved = true;
-      if (Math.abs(dx) > Math.abs(dy)) setDrag(dx);
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) swipe.current.moved = true;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        setDrag(dx);
+      } else {
+        setLift(Math.max(0, dy));
+      }
     }
   };
 
@@ -237,6 +245,13 @@ export default function PhotoViewer({
       return;
     }
 
+    // A downward flick leaves the viewer; the photo follows the finger first so
+    // the gesture reads as moving the picture away.
+    if (dy > 110 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      onClose();
+      return;
+    }
+
     if (!single && Math.abs(dx) > size.w * SWIPE_FRACTION) {
       // A drag left shows the next photo, a drag right the previous one.
       const forward = dx < 0;
@@ -247,6 +262,7 @@ export default function PhotoViewer({
     }
     setAnimating(true);
     setDrag(0);
+    setLift(0);
   };
 
   const offset = -index * size.w + drag;
@@ -258,7 +274,12 @@ export default function PhotoViewer({
           part of the picture rather than as black space. */}
       <div
         className="viewer-blur"
-        style={{ backgroundImage: `url(${imageUrl(photos[index]) || ""})` }}
+        style={{
+          backgroundImage: `url(${imageUrl(photos[index]) || ""})`,
+          // The backdrop eases away as the photo is dragged down, so the gesture
+          // reads as leaving the picture rather than nudging it.
+          opacity: Math.max(0, 0.5 - lift / 900),
+        }}
         aria-hidden="true"
       />
       <div
@@ -271,7 +292,7 @@ export default function PhotoViewer({
       >
         <div
           className={`viewer-frame${animating ? " animating" : ""}`}
-          style={{ transform: `translate3d(${offset}px, 0, 0)` }}
+          style={{ transform: `translate3d(${offset}px, ${lift}px, 0)` }}
           onTransitionEnd={() => setAnimating(false)}
         >
           {photos.map((photo, i) => (

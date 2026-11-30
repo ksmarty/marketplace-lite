@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, challengeShot, type ChallengePage } from "../api";
 
@@ -24,6 +24,9 @@ export default function ChallengeSheet({
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
+  // A plain snapshot can catch the check while it is still drawing its form.
+  // This flag asks the server to wait for the page to settle before shooting.
+  const [fresh, setFresh] = useState(false);
   const shot = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
@@ -51,6 +54,7 @@ export default function ChallengeSheet({
   const apply = useCallback((next: ChallengePage | null) => {
     if (!next) return;
     setPage(next);
+    setFresh(false);
     setTick((t) => t + 1);
   }, []);
 
@@ -153,7 +157,7 @@ export default function ChallengeSheet({
               ref={shot}
               className="shot"
               alt="Facebook security check"
-              src={challengeShot(page.id, tick)}
+              src={challengeShot(page.id, tick, fresh)}
               onClick={(event) => {
                 if (busy) return;
                 click(event.clientX, event.clientY);
@@ -195,6 +199,18 @@ export default function ChallengeSheet({
           <button className="ghost small" disabled={Boolean(busy) || !page} onClick={auto}>
             {busy === "auto" ? <span className="spinner" /> : null}
             Solve it for me
+          </button>
+          <button
+            className="ghost small"
+            aria-label="Refresh the screenshot"
+            disabled={Boolean(busy) || !page}
+            onClick={() => {
+              setFresh(true);
+              setTick((t) => t + 1);
+            }}
+          >
+            <RefreshCw size={15} strokeWidth={2} aria-hidden="true" />
+            Refresh
           </button>
         </div>
 

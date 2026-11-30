@@ -289,7 +289,8 @@ app.get("/api/challenge/:id", async (req, res) => {
 });
 
 app.get("/api/challenge/:id/shot.png", async (req, res) => {
-  const shot = await snapshot(req.params.id).catch(() => null);
+  const fresh = req.query.fresh === "1";
+  const shot = await snapshot(req.params.id, { fresh }).catch(() => null);
   if (!shot) return res.status(404).end();
   res.setHeader("content-type", "image/png");
   res.setHeader("cache-control", "no-store");

@@ -279,6 +279,11 @@ export function imageUrl(url: string | null | undefined) {
 }
 
 /** Picture of the page the container is holding, cache-busted per redraw. */
-export function challengeShot(id: string, tick: number) {
-  return withBase(`/api/challenge/${id}/shot.png?t=${tick}`);
+/**
+ * `fresh` asks the server to let the page settle before it takes the picture:
+ * the check renders its form after the first paint, so a plain snapshot can
+ * catch skeletons where the buttons should be.
+ */
+export function challengeShot(id: string, tick: number, fresh = false) {
+  return withBase(`/api/challenge/${id}/shot.png?t=${tick}${fresh ? "&fresh=1" : ""}`);
 }

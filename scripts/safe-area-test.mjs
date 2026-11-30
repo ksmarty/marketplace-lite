@@ -234,7 +234,8 @@ async function main() {
 
   for (const [name, selector] of [
     ["close button", ".sheet-bar button.close"],
-    ["pin button", ".sheet-bar .icon-btn"],
+    ["pin button", ".sheet-bar .icon-btn[aria-label='Pin listing']"],
+    ["share button", ".sheet-bar .icon-btn[aria-label='Share listing']"],
   ]) {
     const rect = await page_helpers.rect(page, selector);
     const inside = Boolean(rect && rect.top >= SAFE_TOP && rect.bottom <= HEIGHT && rect.width >= 32 && rect.height >= 32);
@@ -308,8 +309,53 @@ async function main() {
     `sheet-open ${bodyLock.open}, position ${bodyLock.position}, top ${JSON.stringify(bodyLock.top)}`,
   );
 
+  // The message dialog is anchored to the bottom too, so its own inset has to
+  // hold: a dialog that pads with a sum rather than max() floats above the home
+  // indicator.
+  await page.locator(".sheet-actions .primary").click({ timeout: 4000 });
+  await page.waitForSelector(".dialog", { timeout: 5000 });
+  await page_helpers.settle(page);
+  const dialog = await page.evaluate(() => {
+    const back = document.querySelector(".dialog-backdrop");
+    const box = document.querySelector(".dialog");
+    const send = [...document.querySelectorAll(".dialog-actions > *")].find((el) => el.textContent.trim() === "Send");
+    return {
+      pad: back ? Math.round(Number.parseFloat(getComputedStyle(back).paddingBottom)) : null,
+      bottom: box ? Math.round(box.getBoundingClientRect().bottom) : null,
+      sendOk: send ? send.getBoundingClientRect().bottom <= innerHeight - 34 + 1 : false,
+      viewport: innerHeight,
+    };
+  });
+  check(
+    "message dialog clears the home indicator",
+    dialog.pad === 34 && dialog.bottom === dialog.viewport - 34 && dialog.sendOk,
+    `padding ${dialog.pad}, dialog bottom ${dialog.bottom} of ${dialog.viewport}`,
+  );
+  await page.locator(".dialog-actions .ghost", { hasText: "Cancel" }).click({ timeout: 4000 });
+  await page.waitForSelector(".dialog", { state: "detached", timeout: 5000 });
+
+  // A downward flick on an unzoomed photo leaves the viewer.
+  await page.locator(".gallery .gallery-img").first().click({ timeout: 4000 });
+  await page.waitForSelector(".viewer", { timeout: 6000 });
+  await page_helpers.settle(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, points) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: i })),
+    });
+  await touch("touchStart", [{ x: 195, y: 300 }]);
+  for (const y of [340, 390, 450, 510]) {
+    await touch("touchMove", [{ x: 195, y }]);
+    await page.waitForTimeout(40);
+  }
+  await touch("touchEnd", []);
+  await page.waitForTimeout(600);
+  const pulled = await page.locator(".viewer").count();
+  check("swiping down leaves the photo viewer", pulled === 0, pulled ? "viewer still open" : "");
+
   // A real click proves the hit test, not just the geometry.
-  await page.locator(".sheet-bar .icon-btn").click({ timeout: 4000 });
+  await page.locator(".sheet-bar .icon-btn[aria-label='Pin listing']").click({ timeout: 4000 });
   const pinned = await page.locator(".sheet-bar button[aria-label='Unpin listing']").count();
   check("pin button actually receives the tap", pinned === 1, pinned ? "" : "label never flipped to Unpin");
 

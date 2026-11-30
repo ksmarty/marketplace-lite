@@ -44,19 +44,27 @@ yourself, and only if you switch that on.
   started outside the app too: a listing's own payload carries
   `all_message_threads.is_empty`, so one server-rendered fetch answers it — no
   browser round trip, and the answer is cached per listing.
-- Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
+- Star a listing to keep it at hand, share it from the button under the star
+  (the system share sheet, or a copied link), hide one to stop seeing it. Both lists live
   in Settings, alongside Viewed and Messaged. The Viewed list has **Hide all**,
   which hides everything you have already opened in one tap and closes the list
   so you can see the feed without them.
 - Recent searches and city suggestions are full-width rows, so a long place
-  name is readable and easy to hit.
+  name is readable and easy to hit. Focusing the search box hides the grid and
+  leaves only those past searches; a clear button sits inside the field on the
+  right.
+- Two icon chips cut the noise: *no free* (a struck-out dollar) and *no seen*
+  (an eye with a line through it), which drops every listing you have already opened. The
+  location chip names the city you picked, not the one the last request
+  happened to return, so it never falls back to the word "Area" while loading.
 - The listing footer is only what acts: hide, send, and *Open chat* when a
   thread already exists. No inline conversation to keep in sync.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
 - If Facebook answers with a security check (it does this to IPs that request a
   lot in a short time), the app says so and offers two buttons: *Handle the
-  check*, which shows you the page Facebook is showing the server so you can tap
+  check*, which shows you the page Facebook is showing the server (with a
+  *Refresh* that waits for it to finish drawing) so you can tap
   through it yourself, and *Skip the wait*, which clears the pause and asks
   again. Requests are one at a time, at least 2.5 s apart, and pages are cached
   for 10 minutes, so ordinary browsing stays well under the limit.
@@ -202,13 +210,16 @@ Two modes, switched in Settings → Sending.
 
 - **Hand off** (default). *Message* copies a draft and opens `m.me/<seller>`, so
   your own Messenger app sends it.
-- **Send from app**. The sheet grows a composer and a *Send* button; the server
-  posts it for you. Facebook has no supported API for Marketplace messages, so
-  `server/messenger.mjs` opens the listing in a headless Chromium (the one
-  already used for sign-in), presses the listing's own message button, types,
-  presses Enter, then confirms the text landed in the thread. An edited message
-  leaves on one tap; the prefilled one asks first (*Send as is?*) because you may
-  not have meant it. After that the footer offers *Send again* and *Open chat*.
+- **Send from app**. *Message* opens a dialog with the draft in it; the server
+  posts what you leave there and only the *Send* in that dialog sends. Facebook
+  has no supported API for Marketplace messages, so `server/messenger.mjs` opens
+  the listing in a headless Chromium (the one already used for sign-in), presses
+  the listing's own message button, types, presses Enter, then confirms the text
+  landed in the thread. Afterwards the footer offers *Send again* and *Open
+  chat*.
+- **Open chat** is a plain link to `m.me/<seller>`, so iOS hands it to the
+  Messenger app through its universal link. Driving it with `window.location`
+  and a timer is what used to land on Messenger's web login page.
 
 Nothing else in this app writes. Searching, opening listings and hiding are all
 local or plain GETs.

@@ -1,4 +1,4 @@
-import { EyeOff, MapPin, MessageSquare, Star, X } from "lucide-react";
+import { Check, EyeOff, MapPin, MessageSquare, Share2, Star, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, imageUrl, type Card, type Detail } from "../api";
 import { longAge } from "../time";
@@ -24,25 +24,11 @@ function embedLink(lat: number, lon: number) {
   return `https://www.google.com/maps?q=${lat},${lon}&z=13&output=embed`;
 }
 
-function openMessengerApp(sellerId: string) {
-  const web = `https://m.me/${sellerId}`;
-  const iOS = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-  if (!iOS) {
-    window.open(web, "_blank", "noopener");
-    return;
-  }
-  // A standalone PWA cannot open the app over https, so try the URL scheme
-  // first and fall back to the web thread if nothing took over.
-  let left = false;
-  const onHide = () => {
-    left = true;
-  };
-  document.addEventListener("visibilitychange", onHide, { once: true });
-  window.location.href = `fb-messenger://user-thread/${sellerId}`;
-  window.setTimeout(() => {
-    document.removeEventListener("visibilitychange", onHide);
-    if (!left && !document.hidden) window.location.href = web;
-  }, 1400);
+function messengerAppLink(sellerId: string) {
+  // A link, not a redirect: iOS resolves m.me through the universal link into
+  // the Messenger app when it is installed. Driving it with window.location and
+  // a timer left the PWA on Messenger's web login page instead.
+  return `https://m.me/${sellerId}`;
 }
 
 export default function DetailSheet({
@@ -73,7 +59,8 @@ export default function DetailSheet({
   const [zoomed, setZoomed] = useState(false);
   const defaultDraft = "Hi, is this still available?";
   const [draft, setDraft] = useState(defaultDraft);
-  const [confirming, setConfirming] = useState(false);
+  const [dialog, setDialog] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -97,9 +84,8 @@ export default function DetailSheet({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  // A prefilled message is a convenience, not a decision: an unedited one asks
-  // before it goes out, an edited one does not.
-  const edited = draft.trim() !== defaultDraft.trim();
+  // The draft lives in the dialog: the listing itself never carries a box that
+  // can fire a send by accident.
   const wasMessaged = messaged || sent;
 
   useEffect(() => {
@@ -136,31 +122,37 @@ export default function DetailSheet({
       setSendError("This listing has no seller to message.");
       return;
     }
-    if (!edited && !confirming) {
-      setConfirming(true);
-      window.setTimeout(() => setConfirming(false), 4000);
-      return;
-    }
     setSending(true);
     setSendError(null);
     try {
       await api.message(cookie, sellerId, card.id, draft);
       setSent(true);
+      setDialog(false);
       onMessaged(sellerId);
     } catch (err) {
       setSendError(err instanceof Error ? err.message : "Could not send that.");
     } finally {
       setSending(false);
-      setConfirming(false);
     }
   };
 
-  const handOff = () => {
-    const text = draft.trim();
-    if (text) navigator.clipboard?.writeText(text).catch(() => {});
-    if (sellerId) {
-      openMessengerApp(sellerId);
-      onMessaged(sellerId);
+  const shareListing = async () => {
+    const url = `https://www.facebook.com/marketplace/item/${card.id}/`;
+    const title = [card.title, card.price].filter(Boolean).join(" · ");
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch {
+        /* the sheet was dismissed, or share is not allowed here */
+      }
+    }
+    try {
+      await navigator.clipboard?.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setSendError("Could not share that listing.");
     }
   };
 
@@ -188,13 +180,26 @@ export default function DetailSheet({
       }}
     >
       <div className="sheet-bar">
-        <button
-          className={`icon-btn${pinned ? " on" : ""}`}
-          aria-label={pinned ? "Unpin listing" : "Pin listing"}
-          onClick={onPin}
-        >
-          <Star size={18} strokeWidth={1.9} fill={pinned ? "currentColor" : "none"} aria-hidden="true" />
-        </button>
+        <div className="sheet-bar-stack">
+          <button
+            className={`icon-btn${pinned ? " on" : ""}`}
+            aria-label={pinned ? "Unpin listing" : "Pin listing"}
+            onClick={onPin}
+          >
+            <Star size={18} strokeWidth={1.9} fill={pinned ? "currentColor" : "none"} aria-hidden="true" />
+          </button>
+          <button
+            className={`icon-btn${copied ? " on" : ""}`}
+            aria-label={copied ? "Link copied" : "Share listing"}
+            onClick={shareListing}
+          >
+            {copied ? (
+              <Check size={18} strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <Share2 size={18} strokeWidth={1.9} aria-hidden="true" />
+            )}
+          </button>
+        </div>
         <button className="close" aria-label="Close listing" onClick={onClose}>
           <X size={18} strokeWidth={2.2} aria-hidden="true" />
         </button>
@@ -341,61 +346,74 @@ export default function DetailSheet({
       </div>
 
       <div className="sheet-foot" ref={foot}>
-      {canSend ? (
-        <div className="composer">
-          <textarea
-            className="composer-input"
-            rows={2}
-            maxLength={2000}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setConfirming(false);
-            }}
-            placeholder="Write a message"
-          />
-          {sendError ? <div className="error">{sendError}</div> : null}
-        </div>
-      ) : null}
 
       <div className="sheet-actions">
         <button className="icon-btn" aria-label="Hide listing" onClick={onHide}>
           <EyeOff size={18} strokeWidth={1.9} aria-hidden="true" />
         </button>
 
-        {canSend ? (
+        {canSend || (!sellerId && !detail) ? (
           <button
             className="primary grow"
-            disabled={sending}
-            onClick={submitSend}
-            aria-busy={sending}
+            disabled={!sellerId}
+            onClick={() => setDialog(true)}
           >
-            {sending ? (
-              <span className="spinner light" />
-            ) : confirming ? (
-              "Send as is?"
-            ) : wasMessaged ? (
-              "Send again"
-            ) : (
-              "Send"
-            )}
+            {wasMessaged ? "Send again" : "Message"}
           </button>
         ) : (
-          <button
+          <a
             className="primary grow"
-            onClick={handOff}
-            disabled={!sellerId}
+            href={messengerAppLink(sellerId)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => onMessaged(sellerId)}
           >
-            {wasMessaged ? "Open chat" : "Message"}
-          </button>
-        )}
-        {canSend && wasMessaged && sellerId ? (
-          <button className="ghost small" onClick={handOff}>
             Open chat
-          </button>
-        ) : null}
+          </a>
+        )}
       </div>
       </div>
+
+      {dialog ? (
+        <div className="dialog-backdrop" onClick={() => setDialog(false)}>
+          <div
+            className="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Message the seller"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dialog-title">Message {detail?.seller?.name || "seller"}</div>
+            <textarea
+              className="composer-input"
+              rows={3}
+              maxLength={2000}
+              value={draft}
+              autoFocus
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Write a message"
+            />
+            {sendError ? <div className="error">{sendError}</div> : null}
+            <div className="dialog-actions">
+              <a
+                className="ghost small"
+                href={messengerAppLink(sellerId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onMessaged(sellerId)}
+              >
+                Open chat
+              </a>
+              <button className="ghost small" onClick={() => setDialog(false)}>
+                Cancel
+              </button>
+              <button className="primary" disabled={sending || !draft.trim()} onClick={submitSend}>
+                {sending ? <span className="spinner light" /> : "Send"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {zoomed && photos.length ? (
         <PhotoViewer
