@@ -1593,8 +1593,7 @@ body.sheet-open {
    goes with it. */
 .history-list.solo {
   max-height: none;
-  height: calc(100vh - 132px);
-  height: calc(100dvh - 132px);
+  height: calc(var(--app-height, 100vh) - 132px);
   box-shadow: none;
   border-bottom: 0;
 }

@@ -67,13 +67,19 @@ yourself, and only if you switch that on.
   box the app lays itself out in (`393×852 · box 852`). They should match; when
   they do not, the phone came back short and that line says so — the difference
   between a short web view and a layout bug.
-- The height of the app is measured, never guessed. iOS reports a web view that
-  is not the screen, so `100vh` and `100dvh` both come back short on a phone and
-  leave a band of nothing below the app. A small script in `index.html` reads
-  the tallest height the viewport reports before the first paint, keeps it per
-  orientation, and publishes it as `--app-height`; the shell, the sheet, the
-  settings screen, the photo viewer and the action bar are all sized from that
-  one number. (Same technique as portainer-mobile and TaskTick.)
+- **No `apple-mobile-web-app-status-bar-style`.** Asking for
+  `black-translucent` is what put a band of empty screen under the app: WebKit
+  shifts the whole view up by the height of the status bar (59px on a Dynamic
+  Island phone) and no height value lands correctly. Left unset, iOS reserves
+  the status bar itself and gives the web view the rest of the screen.
+- The height of the app is measured, never guessed. `100vh` and `100dvh` both
+  come back short on a phone and leave a band of nothing below the app. A small
+  script in `index.html` reads the tallest of the document and visual viewports
+  before the first paint and publishes it as `--app-height`; the shell, the
+  sheet, the settings screen, the photo viewer and the action bar are all sized
+  from that one number, and it follows the current reading rather than a cached
+  maximum, so a canvas that shrinks never has its bar pushed off the bottom.
+  (Same technique as portainer-mobile and TaskTick.)
 - The document itself never scrolls: the body is pinned to that measured box,
   the app is one box tall, and the feed has its own scroller. That is why a
   swipe that starts on a listing's footer cannot bounce the page, why dragging
@@ -225,7 +231,9 @@ flagged far more often.
 
 Open the deployed URL in Safari → Share → **Add to Home Screen**. It launches
 standalone with a dark status bar, and the service worker caches the shell (never
-the API responses, which are session-bound).
+the API responses, which are session-bound). If you already installed it before
+the status-bar fix, force-quit it once (swipe it away in the app switcher) so the
+new head is read.
 
 ## Sending messages
 
