@@ -17,7 +17,8 @@ yourself, and only if you switch that on.
   the default), Newest, Lowest price and Highest price — the order is applied
   here to results already filtered to your query, so a sort never drags in
   unrelated listings.
-- Compact icon chips for posted-within, sort and *No free* (which hides the free
+- Compact icon chips for distance, posted-within, sort and *No free* (a car for
+  the distance — a number appears beside it once a radius is set — and the free
   stuff and keeps its setting), next to a full-width area chip that never
   truncates the city name. Every icon in the app comes from
   [Lucide](https://lucide.dev) (`lucide-react`, ISC) rather than hand-drawn
@@ -208,8 +209,8 @@ the API responses, which are session-bound).
 
 Two modes, switched in Settings → Sending.
 
-- **Hand off** (default). *Message* copies a draft and opens `m.me/<seller>`, so
-  your own Messenger app sends it.
+- **Hand off** (default). *Message* copies a draft and opens the Marketplace
+  inbox, so your own Messenger app sends it.
 - **Send from app**. *Message* opens a dialog with the draft in it; the server
   posts what you leave there and only the *Send* in that dialog sends. Facebook
   has no supported API for Marketplace messages, so `server/messenger.mjs` opens
@@ -217,9 +218,14 @@ Two modes, switched in Settings → Sending.
   the listing's own message button, types, presses Enter, then confirms the text
   landed in the thread. Afterwards the footer offers *Send again* and *Open
   chat*.
-- **Open chat** is a plain link to `m.me/<seller>`, so iOS hands it to the
-  Messenger app through its universal link. Driving it with `window.location`
-  and a timer is what used to land on Messenger's web login page.
+- **Open chat** is a plain link to `https://www.facebook.com/marketplace/inbox/`,
+  so iOS hands it to the Facebook app through its universal link and you land on
+  the Marketplace conversations, one tap from the thread. A per-listing thread
+  link is not derivable: the item payload carries only
+  `all_message_threads:{is_empty}`, the open Messenger dock exposes no link to
+  itself, `/messages/t/<id>` stays on the inbox and messenger.com needs its own
+  cookies. `m.me/<sellerId>` is why an earlier build opened a seller's profile,
+  and `target="_blank"` is why it left a blank page behind.
 
 Nothing else in this app writes. Searching, opening listings and hiding are all
 local or plain GETs.

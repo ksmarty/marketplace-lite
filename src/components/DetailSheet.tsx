@@ -24,11 +24,16 @@ function embedLink(lat: number, lon: number) {
   return `https://www.google.com/maps?q=${lat},${lon}&z=13&output=embed`;
 }
 
-function messengerAppLink(sellerId: string) {
-  // A link, not a redirect: iOS resolves m.me through the universal link into
-  // the Messenger app when it is installed. Driving it with window.location and
-  // a timer left the PWA on Messenger's web login page instead.
-  return `https://m.me/${sellerId}`;
+function chatLink() {
+  // Marketplace conversations are their own inbox, not the Messenger DM thread
+  // for the seller's profile — which is why m.me/<sellerId> landed on a profile.
+  // No per-thread id is exposed anywhere we can read: the item payload carries
+  // only `all_message_threads:{is_empty}`, the open Messenger dock contains no
+  // link to itself, and /messages/t/ is client-rendered. So hand off to the
+  // Marketplace inbox in the Facebook app, which is one tap from the thread.
+  // A same-tab link is what lets iOS resolve the universal link into the app;
+  // target="_blank" is what left the PWA on a blank page.
+  return "https://www.facebook.com/marketplace/inbox/";
 }
 
 export default function DetailSheet({
@@ -363,9 +368,7 @@ export default function DetailSheet({
         ) : (
           <a
             className="primary grow"
-            href={messengerAppLink(sellerId)}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={chatLink()}
             onClick={() => onMessaged(sellerId)}
           >
             Open chat
@@ -397,9 +400,7 @@ export default function DetailSheet({
             <div className="dialog-actions">
               <a
                 className="ghost small"
-                href={messengerAppLink(sellerId)}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={chatLink()}
                 onClick={() => onMessaged(sellerId)}
               >
                 Open chat

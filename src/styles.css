@@ -366,16 +366,37 @@ img {
   color: var(--accent);
 }
 
+/* A glyph sits on the text baseline unless its box is told otherwise: without
+   this the 17px box kept a descender's worth of empty space, so the strike sat
+   above the $ it was meant to cross. */
 .chip-icon {
   width: 17px;
   height: 17px;
   flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  line-height: 0;
+}
+
+.chip-icon svg {
+  display: block;
+}
+
+/* The set radius rides next to the car instead of replacing it. */
+.chip-num {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 
 /* "No free" and "no seen" read as crossed out: a single hairline through the
    glyph says it without a second icon. */
 .chip-icon.strike {
   position: relative;
+  /* Sized by the glyph it wraps, so the hairline crosses the exact centre of
+     the $ instead of the centre of a slightly larger box. */
+  width: auto;
+  height: auto;
   display: grid;
   place-items: center;
 }
@@ -1273,7 +1294,9 @@ body.sheet-open {
   right: 0;
   z-index: 6;
   display: flex;
-  align-items: center;
+  /* The left column is a two-button stack, so centring would drop the close
+     button to the middle of a ~96px bar. Both sides start at the top. */
+  align-items: flex-start;
   justify-content: space-between;
   padding: 8px 12px 0;
   pointer-events: none;

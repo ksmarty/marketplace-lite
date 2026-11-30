@@ -1,4 +1,4 @@
-import { ArrowUpDown, Clock, DollarSign, EyeOff, MapPin, Menu, X } from "lucide-react";
+import { ArrowUpDown, Car, Clock, DollarSign, EyeOff, MapPin, Menu, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, blockedUntil, isSessionError, type Area, type Card } from "../api";
 import {
@@ -338,11 +338,13 @@ export default function SearchView({
           </button>
           <div className="filters-scroll">
             <button
-              className={`chip${prefs.radius ? " on" : ""}`}
+              className={`chip${prefs.radius ? " on" : " icon"}`}
               aria-label={`Distance: ${radiusLabel(prefs.radius)}`}
+              title={radiusLabel(prefs.radius)}
               onClick={() => setPicker("distance")}
             >
-              {radiusLabel(prefs.radius)}
+              <Car className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
+              {prefs.radius ? <span className="chip-num">{prefs.radius}</span> : null}
             </button>
             <button
               className={`chip icon${prefs.ageDays ? " on" : ""}`}
