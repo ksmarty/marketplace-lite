@@ -65,4 +65,11 @@ jobs:
           echo "::error::server did not answer /api/health within 30s"
           exit 1
 
+      # The iPhone safe area is invisible to a desktop browser, so it gets its
+      # own test: scripts/safe-area-test.mjs fakes a 59 px island and proves the
+      # listing sheet's controls are below it and tappable. GitHub's runner
+      # ships Google Chrome, which is what CHROME_PATH resolution finds.
+      - name: Layout test (safe area)
+        run: npm run test:layout
+
       # dist/ is built inside the Docker build too, so nothing is uploaded here.

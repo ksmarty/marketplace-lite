@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+/**
+ * Layout test for the iPhone safe area.
+ *
+ * A desktop browser reports `env(safe-area-inset-top)` as 0, so a bar that sits
+ * under the dynamic island looks perfectly fine in every casual check and only
+ * fails on the phone. This test fakes a 59 px island and a 34 px home indicator
+ * by overriding the two custom properties the stylesheet reads, then proves the
+ * controls are not only drawn below the island but actually hit-testable there.
+ *
+ *   npm run build && npm run test:layout
+ *
+ * It serves `dist/` itself with a stubbed API, so it needs no cookie, no
+ * network and no running server. Set CHROME_PATH to point at a Chromium build.
+ */
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const DIST = join(ROOT, "dist");
+
+/** What an iPhone 15 Pro reports as its insets. */
+const SAFE_TOP = 59;
+const SAFE_BOTTOM = 34;
+const WIDTH = 390;
+const HEIGHT = 844;
+
+const LISTING = {
+  id: "1001",
+  title: "Teal gym shorts",
+  price: "CA$20",
+  createdTime: Date.now() - 3 * 24 * 3600 * 1000,
+  image: null,
+  city: "Toronto",
+  state: "ON",
+  area: "Toronto",
+  place: "Toronto, ON",
+  sellerId: "555",
+  sellerName: "Sara Evans",
+  sold: false,
+  pending: false,
+  live: true,
+  km: 0,
+};
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+};
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function api(path) {
+  if (path.startsWith("/api/search")) {
+    return {
+      area: { requested: "Toronto", slug: "toronto", city: "Toronto", matched: true, coords: { lat: 43.648, lon: -79.3872 }, radius: null },
+      listings: [LISTING, { ...LISTING, id: "1002", title: "Grey sofa", image: null }],
+      page: 0,
+      next: false,
+      source: null,
+      fetchedAt: Date.now(),
+    };
+  }
+  if (path.startsWith("/api/item/")) {
+    return { ...LISTING, description: "Barely worn.", photos: [null, null, null], delivery: ["Pickup"], seller: { id: "555", name: "Sara Evans" }, rating: null, coords: { lat: 43.6404, lon: -79.3927, source: "listing" }, messaged: false };
+  }
+  if (path.startsWith("/api/messaged")) return { messaged: false };
+  if (path.startsWith("/api/thread")) return { ok: false, reason: "empty-thread", title: null, messages: [] };
+  if (path.startsWith("/api/cities")) return [];
+  if (path.startsWith("/api/session")) return { cookie: "stub", name: "Test", userId: "1", city: "Toronto", addedAt: Date.now() };
+  if (path.startsWith("/api/health")) return { ok: true, service: "marketplace-lite", time: Date.now() };
+  return { ok: true };
+}
+
+async function serve() {
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/api/")) {
+      const body = JSON.stringify(api(url.pathname + url.search));
+      res.writeHead(200, { "content-type": TYPES[".json"], "cache-control": "no-store" });
+      return res.end(body);
+    }
+    if (url.pathname.startsWith("/api/img")) {
+      res.writeHead(200, { "content-type": TYPES[".png"] });
+      return res.end(PNG);
+    }
+    const rel = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "").replace(/^[/\\]+/, "");
+    const file = join(DIST, rel || "index.html");
+    try {
+      const data = await readFile(file);
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
+      res.end(data);
+    } catch {
+      const shell = await readFile(join(DIST, "index.html"));
+      res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" });
+      res.end(shell);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return { server, url: `http://127.0.0.1:${port}/` };
+}
+
+function browserPath() {
+  const candidates = [process.env.CHROME_PATH, "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/opt/pw/chromium_headless_shell-1109/chrome-linux/headless_shell"];
+  try {
+    candidates.push(chromium.executablePath());
+  } catch {
+    // No bundled build; the list above is all we have.
+  }
+  const found = candidates.find((path) => path && existsSync(path));
+  if (!found) throw new Error("No Chromium found. Set CHROME_PATH.");
+  return found;
+}
+
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`);
+}
+
+const page_helpers = {
+  /** The sheet slides in over 220 ms; measure once every animation has finished. */
+  async settle(page) {
+    await page.evaluate(() =>
+      Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))),
+    );
+    await page.waitForTimeout(40);
+  },
+  async rect(page, selector) {
+    return page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    }, selector);
+  },
+  /** True when a tap at the centre of the element reaches that element. */
+  async hits(page, selector) {
+    return page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return { hit: false, reason: "missing" };
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      const found = document.elementFromPoint(x, y);
+      const reachable = Boolean(found && (found === el || el.contains(found)));
+      return { hit: reachable, reason: reachable ? null : `${found?.className || found?.tagName || "nothing"} covers it`, x, y };
+    }, selector);
+  },
+};
+
+async function main() {
+  if (!existsSync(join(DIST, "index.html"))) {
+    console.error("dist/ is missing — run `npm run build` first.");
+    process.exit(2);
+  }
+
+  const { server, url } = await serve();
+  const browser = await chromium.launch({ executablePath: browserPath(), args: ["--no-sandbox"] });
+  const context = await browser.newContext({
+    viewport: { width: WIDTH, height: HEIGHT },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    serviceWorkers: "block",
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  });
+  await context.addInitScript(
+    ([top, bottom]) => {
+      try {
+        localStorage.setItem(
+          "ml.session",
+          JSON.stringify({ cookie: "stub", name: "Test", userId: "1", city: "Toronto", addedAt: Date.now() }),
+        );
+        localStorage.setItem("ml.prefs", JSON.stringify({ city: "Toronto", radius: 0, ageDays: 0, sendMode: "app" }));
+      } catch {
+        // A cross-origin frame gets its own script run and no storage.
+      }
+      const paint = () => {
+        const root = document.documentElement;
+        root.style.setProperty("--safe-top", `${top}px`);
+        root.style.setProperty("--safe-bottom", `${bottom}px`);
+      };
+      if (document.documentElement) paint();
+      document.addEventListener("DOMContentLoaded", paint);
+    },
+    [SAFE_TOP, SAFE_BOTTOM],
+  );
+
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".card", { timeout: 20000 });
+
+  const inset = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--safe-top").trim());
+  check("test insets took effect", inset === `${SAFE_TOP}px`, `--safe-top is ${inset}`);
+
+  // Search page: the top bar clears the island.
+  const you = await page_helpers.rect(page, "button.icon[aria-label='You']");
+  check("search bar clears the island", Boolean(you && you.top >= SAFE_TOP), you ? `top ${you.top}` : "button missing");
+  const youHit = await page_helpers.hits(page, "button.icon[aria-label='You']");
+  check("search bar is tappable", youHit.hit, youHit.reason ?? "");
+
+  // Listing sheet.
+  await page.locator(".card .thumb").first().click();
+  await page.waitForSelector(".sheet-bar", { timeout: 10000 });
+  await page.waitForSelector(".gallery", { timeout: 10000 });
+  await page_helpers.settle(page);
+
+  const gallery = await page_helpers.rect(page, ".gallery");
+  check("listing photo starts below the island", Boolean(gallery && gallery.top >= SAFE_TOP), gallery ? `top ${gallery.top}` : "gallery missing");
+
+  for (const [name, selector] of [
+    ["close button", ".sheet-bar button.close"],
+    ["pin button", ".sheet-bar .icon-btn"],
+  ]) {
+    const rect = await page_helpers.rect(page, selector);
+    const inside = Boolean(rect && rect.top >= SAFE_TOP && rect.bottom <= HEIGHT && rect.width >= 32 && rect.height >= 32);
+    check(`${name} sits below the island`, inside, rect ? `top ${rect.top}, height ${rect.height}` : "missing");
+    const hit = await page_helpers.hits(page, selector);
+    check(`${name} is tappable`, hit.hit, hit.reason ?? "");
+  }
+
+  // The action bar owns the home indicator instead of adding to it.
+  const bar = await page.evaluate(() => {
+    const rect = (el) => (el ? el.getBoundingClientRect() : null);
+    const actions = document.querySelector(".sheet-actions");
+    const button = actions?.querySelector("button");
+    const sheet = document.querySelector(".sheet");
+    const app = document.querySelector(".app");
+    return {
+      viewport: innerHeight,
+      sheet: rect(sheet)?.bottom ?? null,
+      app: rect(app)?.bottom ?? null,
+      actions: rect(actions)?.bottom ?? null,
+      padding: actions ? getComputedStyle(actions).paddingBottom : null,
+      button: rect(button)?.bottom ?? null,
+    };
+  });
+  check(
+    "action bar ends at the screen edge",
+    bar.actions !== null && Math.abs(bar.actions - bar.viewport) <= 1,
+    `actions bottom ${bar.actions}, viewport ${bar.viewport}, sheet ${bar.sheet}, app ${bar.app}`,
+  );
+  check(
+    "action bar pads by the home indicator, not more",
+    bar.padding === `${SAFE_BOTTOM}px` && Boolean(bar.button) && bar.button <= bar.viewport - SAFE_BOTTOM + 1,
+    `padding ${bar.padding}, button bottom ${bar.button}, limit ${bar.viewport - SAFE_BOTTOM}`,
+  );
+
+  // A real click proves the hit test, not just the geometry.
+  await page.locator(".sheet-bar .icon-btn").click({ timeout: 4000 });
+  const pinned = await page.locator(".sheet-bar button[aria-label='Unpin listing']").count();
+  check("pin button actually receives the tap", pinned === 1, pinned ? "" : "label never flipped to Unpin");
+
+  // Photo viewer.
+  await page.locator(".gallery .gallery-img").first().click();
+  await page.waitForSelector(".viewer", { timeout: 5000 });
+  await page_helpers.settle(page);
+  const viewerClose = await page_helpers.rect(page, ".viewer-close");
+  check("viewer close clears the island", Boolean(viewerClose && viewerClose.top >= SAFE_TOP), viewerClose ? `top ${viewerClose.top}` : "missing");
+  const viewerHit = await page_helpers.hits(page, ".viewer-close");
+  check("viewer close is tappable", viewerHit.hit, viewerHit.reason ?? "");
+  await page.locator(".viewer-close").click({ timeout: 4000 });
+  await page.waitForSelector(".viewer", { state: "detached", timeout: 5000 });
+  check("viewer close works", true);
+
+  await page.locator(".sheet-bar button.close").click({ timeout: 4000 });
+  await page.waitForSelector(".sheet", { state: "detached", timeout: 5000 });
+  check("sheet close works", true);
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("no horizontal overflow", overflow <= 0, `${overflow}px`);
+  check("no page errors", errors.length === 0, errors[0] ?? "");
+
+  await browser.close();
+  server.close();
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) {
+    console.log(failed.map((r) => `  - ${r.name}${r.detail ? ` (${r.detail})` : ""}`).join("\n"));
+    process.exit(1);
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -1159,16 +1159,20 @@ body.sheet-open {
 
 /* Close button lives in a floating bar: top right, and stays there while
    the sheet scrolls because the sheet itself never scrolls. */
+/* The bar floats over the photo. `top` is measured against the sheet's padding
+   box, which starts at the top of the screen — so the sheet's own padding-top
+   never moved it, and the buttons sat under the island where nothing could be
+   tapped. It carries the inset itself instead. */
 .sheet-bar {
   position: absolute;
-  top: 0;
+  top: var(--safe-top);
   left: 0;
   right: 0;
   z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px 0;
+  padding: 8px 12px 0;
   pointer-events: none;
 }
 

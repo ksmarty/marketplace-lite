@@ -70,6 +70,24 @@ npm start          # Express on :8787, serving dist/ and the read-only API
 For development with hot reload: `npm run dev` (API on :8787, Vite on :5173,
 `/api` proxied).
 
+### Layout test
+
+The iPhone safe area is invisible to a desktop browser — `env(safe-area-inset-top)`
+reports `0` — so a bar drawn under the dynamic island looks correct everywhere
+except on the phone. `npm run test:layout` builds nothing, serves `dist/` with a
+stubbed API and a real Chromium, overrides the insets to the values an iPhone
+15 Pro reports (59 top / 34 bottom), then checks that the controls are not just
+drawn below the island but actually receive the tap:
+
+```bash
+npm run build && npm run test:layout
+```
+
+It covers the search bar, the listing sheet (photo, pin and close), the photo
+viewer and the action bar's home-indicator padding, and exits non-zero with the
+failing line. Set `CHROME_PATH` when Chromium is not at `/usr/bin/chromium`;
+CI runs it against the runner's Google Chrome.
+
 ## Run in Docker
 
 Every push to `main` publishes an image, so the install is a pull, not a build.

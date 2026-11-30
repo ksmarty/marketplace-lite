@@ -10,6 +10,7 @@
     "dev:server": "node server/index.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "node server/index.mjs",
+    "test:layout": "node scripts/safe-area-test.mjs",
     "start": "node server/index.mjs"
   },
   "dependencies": {
