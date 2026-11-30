@@ -4,7 +4,7 @@
 // Messenger composer docks, type, press Enter, then confirm the text is in the
 // thread. Only reachable when the user turns on "Send from the app".
 
-import { getBrowser, keepWarm } from "./browser.mjs";
+import { getBrowser, keepWarm, newContext } from "./browser.mjs";
 
 const DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
@@ -263,5 +263,45 @@ export async function readThread({ cookie, listingId, sellerId }) {
   } finally {
     await context.close().catch(() => {});
     await b.close().catch(() => {});
+  }
+}
+
+/**
+ * Whether a Marketplace thread with the seller already exists.
+ *
+ * Facebook's server-rendered data has no "messaged" flag anywhere (checked on
+ * search payloads, item pages and the marketplace inbox), so the only reliable
+ * signal is the label of the listing's own control once it renders: "Message
+ * again" means a thread exists, "Send message to <name>" means it does not.
+ * That is a page visit per listing, so callers cache the answer.
+ *
+ * Returns true, false, or null when the page never rendered either label.
+ */
+export async function threadExists({ cookie, listingId, sellerId }) {
+  const context = await newContext(cookie);
+  try {
+    const page = await context.newPage();
+    const target = /^\d{3,25}$/.test(String(listingId || ""))
+      ? itemUrl(listingId)
+      : `https://www.facebook.com/messages/t/${sellerId}/`;
+    await page.goto(target, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const again = page.getByText("Message again", { exact: true });
+    const fresh = page.locator('[aria-label^="Send message to"]');
+    const sized = async (locator) => {
+      const total = await locator.count().catch(() => 0);
+      for (let i = total - 1; i >= 0; i -= 1) {
+        const box = await locator.nth(i).boundingBox().catch(() => null);
+        if (box && box.width >= 20 && box.height >= 12) return true;
+      }
+      return false;
+    };
+    for (let wait = 0; wait < 28; wait += 1) {
+      await sleep(500);
+      if (await sized(again)) return true;
+      if (await sized(fresh)) return false;
+    }
+    return null;
+  } finally {
+    await context.close().catch(() => {});
   }
 }

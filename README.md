@@ -22,15 +22,16 @@ yourself, and only if you switch that on.
   truncates the city name.
 - Infinite scroll. Each scroll pulls another slice from a different sort order,
   then from the neighbouring cities inside your radius.
-- Photos fill the frame and swipe between each other with the browser's own
-  snapping scroll; one tap zooms (pinch and pan from there), so the picture never
-  drifts under your finger before you ask for it. The detail sheet shows the
-  description, seller rating, map and how long ago it was posted ("yesterday",
-  "8 weeks ago"), with the place Facebook attaches ("Toronto, ON"), not just the
-  city.
-- Every listing you open is remembered as viewed — a card carries a *Seen* pill
-  and a dimmed title — and anything you messaged is remembered too, so a card can
-  say *Messaged* before you tap it.
+- Photos fill the frame, swipe between each other under the finger, pinch to
+  zoom up to 6x and pan while zoomed; a double tap zooms in and out, one tap
+  hides the chrome. The detail sheet shows the description, seller rating, map
+  and how long ago it was posted ("Yesterday", "2 Weeks", "5 Months"), with the
+  place Facebook attaches ("Toronto, ON"), not just the city.
+- Every listing you open is remembered as viewed — a card carries a *Seen* badge
+  in its photo corner and a dimmed title. A *Messaged* pill covers threads
+  started outside the app too: the app asks each listing's own message control
+  ("Message again" versus "Send message to …") in the background, once per
+  listing, and keeps the answer.
 - Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
   in Settings, alongside Viewed and Messaged.
 - Recent searches and city suggestions are full-width rows, so a long place

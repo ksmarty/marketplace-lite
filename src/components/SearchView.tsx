@@ -11,6 +11,7 @@ import {
 import CitySheet from "./CitySheet";
 import ListingCard from "./ListingCard";
 import OptionSheet from "./OptionSheet";
+import { knownThread, rememberThread } from "../threadCache";
 import { useBrowserNote } from "../useBrowserNote";
 
 const RADII = [0, 5, 10, 25, 50, 100];
@@ -100,6 +101,7 @@ export default function SearchView({
   onOpen,
   onPin,
   onCardsChange,
+  onMarkMessaged,
   onOpenSettings,
   onSignIn,
   onOpenChallenge,
@@ -114,6 +116,7 @@ export default function SearchView({
   onOpen: (card: Card) => void;
   onPin: (card: Card) => void;
   onCardsChange: (cards: Card[]) => void;
+  onMarkMessaged: (id: string, sellerId: string | null) => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
   onOpenChallenge: () => void;
@@ -186,6 +189,47 @@ export default function SearchView({
         if (id === token.current) setLoading(false);
       });
   }, [cookie, debounced, prefs.city, prefs.sort, prefs.radius, prefs.ageDays, prefs.hideFree, nonce]);
+
+  // A conversation started outside the app leaves no flag in anything we can
+  // read — only the listing's own message control knows. So each card is asked
+  // about once, one at a time, and marked when a thread exists.
+  const swept = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!items.length) return undefined;
+    // The whole page is asked about, so a thread started long ago still gets its
+    // indicator without anyone opening the listing. Answers are cached locally,
+    // and each card is claimed only when its own turn comes, so a remount
+    // resumes the sweep instead of skipping the rest of the page.
+    const queue = items.filter((card) => !messaged[card.id]).slice(0, 24);
+    if (!queue.length) return undefined;
+    let alive = true;
+    (async () => {
+      for (const card of queue) {
+        if (!alive) return;
+        if (swept.current.has(card.id)) continue;
+        swept.current.add(card.id);
+        const cached = knownThread(card.id);
+        if (cached === true) {
+          onMarkMessaged(card.id, card.sellerId || null);
+          continue;
+        }
+        if (cached === false) continue;
+        try {
+          const result = await api.threadCheck(cookie, card.id, card.sellerId || "");
+          if (!alive) return;
+          if (typeof result?.messaged !== "boolean") continue;
+          rememberThread(card.id, result.messaged);
+          if (result.messaged) onMarkMessaged(card.id, card.sellerId || null);
+        } catch {
+          /* a background check is a nicety, never an error on screen */
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [items, cookie, messaged, onMarkMessaged]);
 
   useEffect(() => {
     if (!pausedUntil) return undefined;
@@ -328,10 +372,10 @@ export default function SearchView({
           <div className="filters-scroll">
             <button
               className={`chip${prefs.radius ? " on" : ""}`}
+              aria-label={`Distance: ${radiusLabel(prefs.radius)}`}
               onClick={() => setPicker("distance")}
             >
               {radiusLabel(prefs.radius)}
-              <span className="caret" />
             </button>
             <button
               className={`chip icon${prefs.ageDays ? " on" : ""}`}

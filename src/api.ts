@@ -144,6 +144,15 @@ export const api = {
     const params = new URLSearchParams({ listingId, sellerId });
     return request<Thread>(`/api/thread?${params.toString()}`, {}, cookie);
   },
+  /** Whether this listing already has a thread with its seller. */
+  threadCheck(cookie: string, listingId: string, sellerId: string) {
+    const params = new URLSearchParams({ listingId, sellerId });
+    return request<{ messaged: boolean | null; cached?: boolean }>(
+      `/api/messaged?${params.toString()}`,
+      {},
+      cookie,
+    );
+  },
   session(cookie: string) {
     return request<{
       ok: boolean;

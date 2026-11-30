@@ -1,0 +1,12 @@
+import { getDoc } from "./server/fb.mjs";
+import { readFileSync } from "node:fs";
+const cookie = readFileSync("/tmp/fbtest/ck4.txt", "utf8").trim();
+const inbox = await getDoc("https://www.facebook.com/marketplace/you/inbox/", cookie);
+const ids = [...inbox.matchAll(/marketplace\\?\/item\\?\/(\d+)/g)].map(m=>m[1]);
+console.log("raw ids", ids.length, new Set(ids).size, [...new Set(ids)].slice(0,8));
+const types = new Set([...inbox.matchAll(/"__typename":"(Marketplace[^"]+)"/g)].map(m=>m[1]));
+console.log("typenames", [...types].join(","));
+const i = inbox.indexOf(ids[0]);
+console.log("--- context around first id\n", inbox.slice(i - 420, i + 260).replace(/\s+/g, " "));
+const th = inbox.match(/"__isMarketplace[^"]*Thread[^"]*"/g);
+console.log("thread tokens", th && [...new Set(th)].slice(0, 6));

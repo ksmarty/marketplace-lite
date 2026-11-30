@@ -156,6 +156,7 @@ export default function App() {
         onOpen={openCard}
         onPin={pin}
         onCardsChange={setCards}
+        onMarkMessaged={(id, sellerId) => listing.markMessaged(id, sellerId)}
         onOpenSettings={() => push({ kind: "settings" })}
         onOpenChallenge={() => push({ kind: "challenge" })}
         onSignIn={() => {

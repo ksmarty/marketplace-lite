@@ -574,23 +574,21 @@ img {
 /* "Seen" reads at a glance; the 7px dot before it was easy to miss. */
 .seen {
   position: absolute;
-  top: 7px;
-  left: 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: rgba(0, 0, 0, 0.66);
+  right: 7px;
+  bottom: 7px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: rgba(0, 0, 0, 0.58);
   backdrop-filter: blur(6px);
   border-radius: 999px;
-  padding: 3px 8px;
-  font-size: 11px;
-  font-weight: 600;
   color: #e9e9ee;
 }
 
 .seen svg {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
 }
 
 .card.is-viewed .title {
@@ -1238,15 +1236,48 @@ body.sheet-open {
 }
 
 .map {
+  position: relative;
   margin: 16px 0 4px;
 }
 
+/* The embed is a picture here, not a control: an embedded Google map inside
+   iOS Safari opens a second tab that then bounces to the Maps app, which is
+   the black flash. The tap goes to our own button instead. */
 .map iframe {
+  display: block;
   width: 100%;
   height: 170px;
   border: 0;
   border-radius: 14px;
   filter: grayscale(0.25);
+  pointer-events: none;
+}
+
+.map-open {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.map-pin {
+  display: inline-flex;
+}
+
+.map-pin svg {
+  width: 13px;
+  height: 13px;
+  display: block;
 }
 
 .thread {
@@ -1490,100 +1521,127 @@ body.sheet-open {
   border-top-color: #fff;
 }
 
-/* Photo viewer */
+/* Photo viewer: the photo fills the screen and the chrome floats over it.
+   Gestures live on the stage with touch-action: none, so the browser never
+   competes with a pinch, a pan or a swipe. */
 .viewer {
   position: fixed;
   inset: 0;
   z-index: 90;
   background: #000;
-  display: flex;
-  flex-direction: column;
   animation: fade 0.16s ease;
 }
 
+.viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.viewer-frame {
+  display: flex;
+  height: 100%;
+  will-change: transform;
+}
+
+.viewer-frame.animating {
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.viewer-slide {
+  flex: 0 0 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Cover, not contain: the photos are near square and the stage is 756 tall,
+   so containing them left a black band above and below every picture. */
+.viewer-slide img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
 .viewer-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(10px + var(--safe-top)) 12px 8px;
+  gap: 12px;
+  padding: calc(10px + var(--safe-top)) 12px 18px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0));
+  transition: opacity 0.18s ease;
 }
 
 .viewer-count {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
-  max-width: 70%;
+  color: rgba(255, 255, 255, 0.85);
+  max-width: 72%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.viewer-stage {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  position: relative;
-}
-
-/* Unzoomed the track is a real scroller: the browser owns the swipe physics. */
-.viewer-track {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.viewer-track::-webkit-scrollbar {
-  display: none;
-}
-
-.viewer-slide {
-  flex: 0 0 100%;
+.viewer-close {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   display: grid;
   place-items: center;
-  overflow: hidden;
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
 }
 
-.viewer-stage img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  user-select: none;
-  -webkit-user-drag: none;
-}
-
-/* Zoomed: the scroller stops, so a drag pans the photo instead of the strip. */
-.viewer-stage.is-zoomed .viewer-track {
-  overflow: hidden;
-  touch-action: none;
-}
-
-.viewer-stage.is-zoomed img {
-  transform-origin: center center;
-  cursor: grab;
+.viewer-close svg {
+  width: 17px;
+  height: 17px;
+  display: block;
 }
 
 .viewer-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   gap: 6px;
   justify-content: center;
-  padding: 10px 0 calc(16px + var(--safe-bottom));
+  padding: 22px 0 calc(16px + var(--safe-bottom));
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+  transition: opacity 0.18s ease;
 }
 
 .viewer-dots span {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.34);
 }
 
 .viewer-dots span.on {
   background: #fff;
+}
+
+.viewer-top.is-hidden,
+.viewer-dots.is-hidden {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ---------------------------------------------------------------------------

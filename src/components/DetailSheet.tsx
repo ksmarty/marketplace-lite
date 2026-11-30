@@ -1,11 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import { api, imageUrl, type Card, type Detail } from "../api";
 import { longAge } from "../time";
+import { knownThread, rememberThread } from "../threadCache";
 import PhotoViewer from "./PhotoViewer";
 
 function ratingStars(average: number) {
   const rounded = Math.round(average);
   return "★★★★★".slice(0, rounded).padEnd(5, "☆");
+}
+
+/**
+ * Opens the location in a map app. Google Maps' own URL opens a browser tab
+ * first, which on iOS shows as a black flash, so the app's scheme is tried
+ * first and the web link only used when nothing took over.
+ */
+function openMapsApp(lat: number, lon: number) {
+  const web = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+  const iOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (!iOS) {
+    window.open(web, "_blank", "noopener");
+    return;
+  }
+  let left = false;
+  const onHide = () => {
+    left = true;
+  };
+  document.addEventListener("visibilitychange", onHide, { once: true });
+  window.location.href = `comgooglemaps://?q=${lat},${lon}&zoom=13`;
+  window.setTimeout(() => {
+    document.removeEventListener("visibilitychange", onHide);
+    if (!left && !document.hidden) window.location.href = web;
+  }, 1400);
 }
 
 function openMessengerApp(sellerId: string) {
@@ -55,9 +80,7 @@ export default function DetailSheet({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [zoomed, setZoomed] = useState(false);
-  const defaultDraft = `Hi, is this still available? (${card.title}${
-    card.price ? ` · ${card.price}` : ""
-  })`;
+  const defaultDraft = "Hi, is this still available?";
   const [draft, setDraft] = useState(defaultDraft);
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
@@ -65,7 +88,35 @@ export default function DetailSheet({
   const [sendError, setSendError] = useState<string | null>(null);
   const gallery = useRef<HTMLDivElement | null>(null);
   const sellerId = detail?.seller?.id || card.sellerId || "";
+  const onMessagedRef = useRef(onMessaged);
+  onMessagedRef.current = onMessaged;
   const touch = useRef<{ x: number; y: number; fromGallery: boolean } | null>(null);
+  // A thread opened outside the app leaves no flag in any data we can read, so
+  // the listing is asked about once, in the background, and marked on a yes.
+  useEffect(() => {
+    if (messaged || sent || !card.id) return;
+    const cached = knownThread(card.id);
+    if (cached) {
+      onMessagedRef.current(sellerId || null);
+      return;
+    }
+    if (cached === false) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      api
+        .threadCheck(cookie, card.id, sellerId)
+        .then((res) => {
+          if (typeof res?.messaged !== "boolean") return;
+          rememberThread(card.id, res.messaged);
+          if (alive && res.messaged) onMessagedRef.current(sellerId || null);
+        })
+        .catch(() => {});
+    }, 900);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [card.id, sellerId, messaged, sent, cookie]);
   // A prefilled message is a convenience, not a decision: an unedited one asks
   // before it goes out, an edited one does not.
   const edited = draft.trim() !== defaultDraft.trim();
@@ -88,7 +139,6 @@ export default function DetailSheet({
 
   const photos = detail?.photos?.length ? detail.photos : card.image ? [card.image] : [];
   const place = detail?.place || card.place || card.city || "";
-  const km = card.km ? `${card.km} km · ` : "";
   const canSend = sendMode === "app" && !sent;
 
   const submitSend = async () => {
@@ -215,8 +265,7 @@ export default function DetailSheet({
           <h1 className="sheet-title">{detail?.title || card.title}</h1>
           <div className="sheet-sub">
             {place}
-            {place ? " · " : ""}
-            {km}
+            {place && card.createdTime ? " · " : ""}
             {card.createdTime ? longAge(card.createdTime) : ""}
           </div>
 
@@ -263,9 +312,24 @@ export default function DetailSheet({
               <iframe
                 title="Location"
                 loading="lazy"
+                tabIndex={-1}
                 referrerPolicy="no-referrer-when-downgrade"
                 src={`https://www.google.com/maps?q=${detail.coords.lat},${detail.coords.lon}&z=13&output=embed`}
               />
+              <button
+                type="button"
+                className="map-open"
+                aria-label="Open in Maps"
+                onClick={() => openMapsApp(detail.coords!.lat, detail.coords!.lon)}
+              >
+                <span className="map-pin">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 21s7-6.1 7-11a7 7 0 10-14 0c0 4.9 7 11 7 11z" />
+                    <circle cx="12" cy="10" r="2.6" />
+                  </svg>
+                </span>
+                Open in Maps
+              </button>
             </div>
           ) : null}
 

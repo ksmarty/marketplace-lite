@@ -1,18 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { imageUrl } from "../api";
 
-const ZOOM = 2.5;
-const MAX = 6;
+const MAX_SCALE = 6;
+const DOUBLE_TAP_SCALE = 2.6;
+const SWIPE_FRACTION = 0.2;
+
+type View = { scale: number; x: number; y: number };
+
+const REST: View = { scale: 1, x: 0, y: 0 };
+
+function distance(a: { x: number; y: number }, b: { x: number; y: number }) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 /**
  * Full-screen photo viewer.
  *
- * Swiping is left to the browser: the photos sit in a real scroll container
- * with x scroll-snapping, so a drag follows the finger and settles exactly once
- * — no hand-written transform that can fight the gesture, and no callback back
- * into the parent, so nothing can scroll the strip out from under the finger.
- * Nothing zooms or pans until the photo is tapped; after a tap one finger pans
- * and two pinch, and a tap again puts it back at fit.
+ * The photos are painted edge to edge and the strip is moved with a transform,
+ * so the viewer owns its own index and nothing else can scroll it out from
+ * under a finger. Gestures are all pointer events on the stage, with
+ * `touch-action: none` so the browser does not compete:
+ *   one finger, scale 1   → swipe between photos
+ *   two fingers           → pinch to zoom, around the point between them
+ *   one finger, zoomed    → pan, clamped to the photo
+ *   double tap            → zoom in on that spot, or back to fill
+ *   single tap            → hide or show the chrome
  */
 export default function PhotoViewer({
   photos,
@@ -25,120 +37,232 @@ export default function PhotoViewer({
   title: string;
   onClose: () => void;
 }) {
-  const track = useRef<HTMLDivElement | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);
-  const settle = useRef<number | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ dist: number; scale: number } | null>(null);
+  const pinch = useRef<{ dist: number; scale: number; x: number; y: number } | null>(null);
   const pan = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  const swipe = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const lastTap = useRef(0);
+  const tapTimer = useRef<number | null>(null);
 
-  const [width, setWidth] = useState(0);
-  const [index, setIndex] = useState(startIndex);
-  const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [index, setIndex] = useState(Math.min(Math.max(startIndex, 0), photos.length - 1));
+  const [view, setView] = useState<View>(REST);
+  const [drag, setDrag] = useState(0);
+  const [animating, setAnimating] = useState(false);
+  const [chrome, setChrome] = useState(true);
+
   const zoomed = view.scale > 1.01;
 
-  // The scroll container is measured in pixels, and again on rotation.
   useEffect(() => {
-    const node = stage.current;
-    if (!node) return undefined;
-    const measure = () => setWidth(node.clientWidth);
+    const el = stage.current;
+    if (!el) return;
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      setSize({ w: box.width, h: box.height });
+    };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(node);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  // Land on the photo that was tapped, and stay there: this runs only when the
-  // width becomes known (or changes on rotation), never in response to a swipe.
   useEffect(() => {
-    const node = track.current;
-    if (!node || !width) return;
-    node.scrollTo({ left: startIndex * width, behavior: "auto" });
-  }, [width, startIndex]);
+    setView(REST);
+    setDrag(0);
+  }, [index]);
 
-  const onScroll = useCallback(() => {
-    const node = track.current;
-    if (!node || zoomed || !width) return;
-    if (settle.current) window.clearTimeout(settle.current);
-    settle.current = window.setTimeout(() => {
-      const next = Math.max(0, Math.min(photos.length - 1, Math.round(node.scrollLeft / width)));
-      setIndex((cur) => {
-        if (cur === next) return cur;
-        setView({ scale: 1, x: 0, y: 0 });
-        return next;
-      });
-    }, 110);
-  }, [photos.length, width, zoomed]);
-
-  const toggleZoom = () => {
-    setView(zoomed ? { scale: 1, x: 0, y: 0 } : { scale: ZOOM, x: 0, y: 0 });
-  };
-
-  const clamp = (next: { scale: number; x: number; y: number }) => {
-    const limit = Math.max(0, (width * (next.scale - 1)) / 2);
+  const clamp = (next: View): View => {
+    const mx = (size.w * (next.scale - 1)) / 2;
+    const my = (size.h * (next.scale - 1)) / 2;
     return {
-      scale: Math.max(1, Math.min(MAX, next.scale)),
-      x: Math.max(-limit, Math.min(limit, next.x)),
-      y: Math.max(-limit, Math.min(limit, next.y)),
+      scale: next.scale,
+      x: Math.max(-mx, Math.min(mx, next.x)),
+      y: Math.max(-my, Math.min(my, next.y)),
     };
   };
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (!zoomed) return;
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 2) {
-      const [a, b] = [...pointers.current.values()];
-      gesture.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale: view.scale };
-      pan.current = null;
-    } else if (pointers.current.size === 1) {
-      pan.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y };
-    }
-  };
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (!zoomed || !pointers.current.has(e.pointerId)) return;
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const pinch = gesture.current;
-    if (pinch && pointers.current.size >= 2) {
-      const [a, b] = [...pointers.current.values()];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      setView((cur) => clamp({ ...cur, scale: pinch.scale * (dist / pinch.dist) }));
+  const zoomTo = (scale: number, atX?: number, atY?: number) => {
+    if (scale <= 1.01) {
+      setView(REST);
       return;
     }
-    const start = pan.current;
-    if (start) {
-      setView((cur) =>
-        clamp({ ...cur, x: start.x + (e.clientX - start.px), y: start.y + (e.clientY - start.py) }),
-      );
+    const cx = atX ?? size.w / 2;
+    const cy = atY ?? size.h / 2;
+    setView(clamp({ scale, x: -(cx - size.w / 2) * scale, y: -(cy - size.h / 2) * scale }));
+  };
+
+  const go = (next: number) => {
+    const bounded = Math.min(Math.max(next, 0), photos.length - 1);
+    setAnimating(true);
+    setDrag(0);
+    setIndex(bounded);
+  };
+
+  const two = () => {
+    const all = [...pointers.current.values()];
+    return all.length >= 2 ? [all[0], all[1]] : null;
+  };
+
+  /**
+   * One tap toggles the chrome, a second tap within 300 ms zooms in or fits
+   * again. The chrome waits for that window so a double tap never flashes it.
+   */
+  const onTap = (clientX: number, clientY: number) => {
+    const now = Date.now();
+    if (tapTimer.current) {
+      window.clearTimeout(tapTimer.current);
+      tapTimer.current = null;
+    }
+    if (now - lastTap.current < 300) {
+      lastTap.current = 0;
+      if (zoomed) {
+        setView(REST);
+      } else {
+        const box = stage.current?.getBoundingClientRect();
+        zoomTo(DOUBLE_TAP_SCALE, clientX - (box?.left ?? 0), clientY - (box?.top ?? 0));
+      }
+      setDrag(0);
+      return;
+    }
+    lastTap.current = now;
+    tapTimer.current = window.setTimeout(() => {
+      tapTimer.current = null;
+      setChrome((visible) => !visible);
+    }, 300);
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    try {
+      (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
+    } catch {
+      /* a synthetic pointer has no capture to take */
+    }
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    setAnimating(false);
+
+    const pair = two();
+    if (pair && size.w) {
+      pinch.current = {
+        dist: distance(pair[0], pair[1]),
+        scale: view.scale,
+        x: view.x,
+        y: view.y,
+      };
+      pan.current = null;
+      swipe.current = null;
+      return;
+    }
+    if (pointers.current.size === 1) {
+      if (zoomed) {
+        pan.current = { px: event.clientX, py: event.clientY, x: view.x, y: view.y };
+      } else {
+        swipe.current = { x: event.clientX, y: event.clientY, moved: false };
+      }
     }
   };
 
-  const endPointer = (e: React.PointerEvent) => {
-    pointers.current.delete(e.pointerId);
-    if (pointers.current.size < 2) gesture.current = null;
-    if (pointers.current.size === 0) pan.current = null;
-    // Pinching back under fit drops the zoom instead of leaving a 0.8x photo.
-    if (view.scale < 1.05 && view.scale !== 1) setView({ scale: 1, x: 0, y: 0 });
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    const pair = two();
+    if (pair && pinch.current) {
+      const dist = distance(pair[0], pair[1]);
+      const next = Math.max(1, Math.min(MAX_SCALE, (pinch.current.scale * dist) / (pinch.current.dist || 1)));
+      const cx = (pair[0].x + pair[1].x) / 2;
+      const cy = (pair[0].y + pair[1].y) / 2;
+      setView(
+        clamp({
+          scale: next,
+          x: pinch.current.x + (cx - size.w / 2) * (1 - next / (pinch.current.scale || 1)),
+          y: pinch.current.y + (cy - size.h / 2) * (1 - next / (pinch.current.scale || 1)),
+        }),
+      );
+      return;
+    }
+    if (pan.current && zoomed) {
+      const dx = event.clientX - pan.current.px;
+      const dy = event.clientY - pan.current.py;
+      setView(clamp({ scale: view.scale, x: pan.current.x + dx, y: pan.current.y + dy }));
+      return;
+    }
+    if (swipe.current) {
+      const dx = event.clientX - swipe.current.x;
+      const dy = event.clientY - swipe.current.y;
+      if (Math.abs(dx) > 6) swipe.current.moved = true;
+      if (Math.abs(dx) > Math.abs(dy)) setDrag(dx);
+    }
   };
+
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.delete(event.pointerId);
+
+    if (pinch.current) {
+      if (pointers.current.size < 2) {
+        pinch.current = null;
+        const all = [...pointers.current.values()];
+        if (all.length === 1) {
+          pan.current = { px: all[0].x, py: all[0].y, x: view.x, y: view.y };
+        } else {
+          setView((current) => (current.scale < 1.05 ? REST : clamp(current)));
+        }
+      }
+      return;
+    }
+
+    if (pan.current) {
+      const dx = event.clientX - pan.current.px;
+      const dy = event.clientY - pan.current.py;
+      pan.current = null;
+      // Zoomed in, a tap is not a drag: it must still be able to zoom back out.
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) onTap(event.clientX, event.clientY);
+      return;
+    }
+
+    if (!swipe.current) return;
+    const dx = event.clientX - swipe.current.x;
+    const dy = event.clientY - swipe.current.y;
+    const tapped = !swipe.current.moved && Math.abs(dx) < 8 && Math.abs(dy) < 8;
+    const start = swipe.current;
+    swipe.current = null;
+
+    if (tapped) {
+      onTap(event.clientX, event.clientY);
+      return;
+    }
+
+    if (Math.abs(dx) > size.w * SWIPE_FRACTION) {
+      // A drag left shows the next photo, a drag right the previous one.
+      const forward = dx < 0;
+      if (start.moved && (forward ? index < photos.length - 1 : index > 0)) {
+        go(index + (forward ? 1 : -1));
+        return;
+      }
+    }
+    setAnimating(true);
+    setDrag(0);
+  };
+
+  const offset = -index * size.w + drag;
 
   return (
     <div className="viewer">
-      <div className="viewer-top">
-        {photos.length > 1 ? (
-          <span className="viewer-count">
-            {index + 1}/{photos.length}
-          </span>
-        ) : (
-          <span className="viewer-count">{title}</span>
-        )}
-        <button className="close" aria-label="Close" onClick={onClose}>
-          ✕
-        </button>
-      </div>
-
-      <div className={`viewer-stage${zoomed ? " is-zoomed" : ""}`} ref={stage}>
-        <div className="viewer-track" ref={track} onScroll={onScroll}>
+      <div
+        className={`viewer-stage${zoomed ? " is-zoomed" : ""}`}
+        ref={stage}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
+        <div
+          className={`viewer-frame${animating ? " animating" : ""}`}
+          style={{ transform: `translate3d(${offset}px, 0, 0)` }}
+          onTransitionEnd={() => setAnimating(false)}
+        >
           {photos.map((photo, i) => (
             <div className="viewer-slide" key={`${photo}-${i}`}>
               <img
@@ -146,25 +270,33 @@ export default function PhotoViewer({
                 alt=""
                 draggable={false}
                 style={
-                  i === index && zoomed
-                    ? { transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})` }
+                  i === index
+                    ? {
+                        transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
+                      }
                     : undefined
                 }
-                onClick={i === index ? toggleZoom : undefined}
-                onPointerDown={i === index ? onPointerDown : undefined}
-                onPointerMove={i === index ? onPointerMove : undefined}
-                onPointerUp={i === index ? endPointer : undefined}
-                onPointerCancel={i === index ? endPointer : undefined}
               />
             </div>
           ))}
         </div>
       </div>
 
+      <div className={`viewer-top${chrome ? "" : " is-hidden"}`}>
+        <span className="viewer-count">
+          {photos.length > 1 ? `${index + 1}/${photos.length}` : title}
+        </span>
+        <button type="button" className="viewer-close" aria-label="Close" onClick={onClose}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+
       {photos.length > 1 ? (
-        <div className="viewer-dots">
+        <div className={`viewer-dots${chrome ? "" : " is-hidden"}`}>
           {photos.map((photo, i) => (
-            <span key={`${photo}-dot-${i}`} className={i === index ? "on" : ""} />
+            <span key={`dot-${photo}-${i}`} className={i === index ? "on" : ""} />
           ))}
         </div>
       ) : null}

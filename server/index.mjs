@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { submitCode, startLogin, shutdown } from "./auth.mjs";
 import { citySuggestions, clearBlock, fetchImage, item, search, sessionInfo } from "./fb.mjs";
-import { readThread, sendMessage } from "./messenger.mjs";
+import { readThread, sendMessage, threadExists } from "./messenger.mjs";
 import { browserState } from "./browser.mjs";
 import {
   autoSolve,
@@ -175,6 +175,42 @@ app.get("/api/thread", async (req, res) => {
       return res.status(400).json({ error: "need a listing or seller" });
     }
     res.json(await readThread({ cookie, listingId, sellerId }));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// Does a thread already exist with this seller? Answered by rendering the
+// listing and reading its own message control, so it costs a page visit; the
+// answer is cached for half an hour and every listing is only asked once.
+const threadChecks = new Map();
+const threadChecksInFlight = new Map();
+const THREAD_CHECK_MS = 30 * 60 * 1000;
+
+app.get("/api/messaged", async (req, res) => {
+  try {
+    const cookie = cookieOf(req);
+    if (!cookie) return res.status(401).json({ error: "not signed in" });
+    const listingId = String(req.query.listingId || "");
+    const sellerId = String(req.query.sellerId || "");
+    if (!listingId && !sellerId) {
+      return res.status(400).json({ error: "need a listing or seller" });
+    }
+    const key = listingId || sellerId;
+    const hit = threadChecks.get(key);
+    if (hit && Date.now() - hit.at < THREAD_CHECK_MS) {
+      return res.json({ messaged: hit.messaged, cached: true });
+    }
+    let job = threadChecksInFlight.get(key);
+    if (!job) {
+      job = threadExists({ cookie, listingId, sellerId }).finally(() => {
+        threadChecksInFlight.delete(key);
+      });
+      threadChecksInFlight.set(key, job);
+    }
+    const messaged = await job.catch(() => null);
+    if (messaged !== null) threadChecks.set(key, { at: Date.now(), messaged });
+    res.json({ messaged });
   } catch (err) {
     fail(res, err);
   }

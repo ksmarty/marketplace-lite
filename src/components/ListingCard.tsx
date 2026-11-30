@@ -47,12 +47,11 @@ export default function ListingCard({
         {card.createdTime ? <span className="age">{shortAge(card.createdTime)}</span> : null}
         {messaged ? <span className="pill">Messaged</span> : null}
         {viewed ? (
-          <span className="seen">
+          <span className="seen" aria-label="Viewed" title="Viewed">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z" />
               <circle cx="12" cy="12" r="2.6" />
             </svg>
-            Seen
           </span>
         ) : null}
         {card.sold ? <span className="sold">Sold</span> : null}
@@ -79,10 +78,7 @@ export default function ListingCard({
       <div className="meta">
         <div className="price">{card.price || "Free"}</div>
         <div className="title">{card.title}</div>
-        <div className="city">
-          {where}
-          {card.km ? ` · ${card.km} km` : ""}
-        </div>
+        <div className="city">{where}</div>
       </div>
     </div>
   );
