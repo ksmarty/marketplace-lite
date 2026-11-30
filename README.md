@@ -19,7 +19,9 @@ yourself, and only if you switch that on.
   unrelated listings.
 - Compact icon chips for posted-within, sort and *No free* (which hides the free
   stuff and keeps its setting), next to a full-width area chip that never
-  truncates the city name.
+  truncates the city name. Every icon in the app comes from
+  [Lucide](https://lucide.dev) (`lucide-react`, ISC) rather than hand-drawn
+  paths, so weights and corners match across chips, cards and the sheet bar.
 - Infinite scroll. Each scroll pulls another slice from a different sort order,
   then from the neighbouring cities inside your radius.
 - Photos open over the screen but inside the safe area — under the dynamic
@@ -43,7 +45,9 @@ yourself, and only if you switch that on.
   `all_message_threads.is_empty`, so one server-rendered fetch answers it — no
   browser round trip, and the answer is cached per listing.
 - Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
-  in Settings, alongside Viewed and Messaged.
+  in Settings, alongside Viewed and Messaged. The Viewed list has **Hide all**,
+  which hides everything you have already opened in one tap and closes the list
+  so you can see the feed without them.
 - Recent searches and city suggestions are full-width rows, so a long place
   name is readable and easy to hit.
 - The listing footer is only what acts: hide, send, and *Open chat* when a

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Session } from "../api";
+import { X } from "lucide-react";
 import type { LibraryKind } from "./LibrarySheet";
 
 export default function SettingsSheet({
@@ -40,7 +41,7 @@ export default function SettingsSheet({
       <div className="settings-head">
         <h2>You</h2>
         <button className="close" aria-label="Close" onClick={onClose}>
-          ✕
+          <X size={18} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
       <div className="settings-scroll">

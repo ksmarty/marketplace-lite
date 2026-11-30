@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { api } from "../api";
 
 const POPULAR = [
@@ -75,7 +76,7 @@ export default function CitySheet({
       <div className="settings-head">
         <h2>Area</h2>
         <button className="close" aria-label="Close" onClick={onClose}>
-          ✕
+          <X size={18} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
       <div className="settings-scroll">

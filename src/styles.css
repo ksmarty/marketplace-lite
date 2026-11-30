@@ -347,15 +347,6 @@ img {
   flex: 0 0 auto;
 }
 
-.chip.icon .slash {
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.chip.icon.on .slash {
-  opacity: 1;
-}
-
 .chip .caret {
   font-size: 9px;
   color: var(--muted);
@@ -1029,6 +1020,16 @@ body.sheet-open {
   justify-content: space-between;
   padding: calc(10px + var(--safe-top)) 16px 8px;
   border-bottom: 1px solid var(--border);
+}
+
+.settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-head-actions .close {
+  margin-bottom: 2px;
 }
 
 .settings-head h2 {

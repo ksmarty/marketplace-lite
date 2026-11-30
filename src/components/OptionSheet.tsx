@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 export type Option<T> = { value: T; label: string; hint?: string };
 
 /**
@@ -23,7 +24,7 @@ export default function OptionSheet<T extends string | number>({
       <div className="settings-head">
         <h2>{title}</h2>
         <button className="close" aria-label="Close" onClick={onClose}>
-          ✕
+          <X size={18} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
       <div className="settings-scroll">

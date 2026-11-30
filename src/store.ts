@@ -159,6 +159,24 @@ export function useListingState() {
     }));
   }, []);
 
+  /** Hide many at once — the "hide everything I've seen" button on the Viewed list. */
+  const hideMany = useCallback((entries: Array<Saved & { id: string }>) => {
+    setHidden((cur) => {
+      const next = { ...cur };
+      for (const entry of entries) {
+        next[entry.id] = {
+          at: entry.at,
+          title: entry.title,
+          price: entry.price,
+          image: entry.image,
+          city: entry.city,
+          createdTime: entry.createdTime,
+        };
+      }
+      return next;
+    });
+  }, []);
+
   const unhide = useCallback((id: string) => {
     setHidden((cur) => {
       const next = { ...cur };
@@ -221,6 +239,7 @@ export function useListingState() {
     markMessaged,
     unmarkMessaged,
     hide,
+    hideMany,
     unhide,
     pin,
     unpin,

@@ -1,3 +1,4 @@
+import { EyeOff, MapPin, MessageSquare, Star, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, imageUrl, type Card, type Detail } from "../api";
 import { longAge } from "../time";
@@ -192,18 +193,10 @@ export default function DetailSheet({
           aria-label={pinned ? "Unpin listing" : "Pin listing"}
           onClick={onPin}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.6 9.7l5.8-.8z"
-              fill={pinned ? "currentColor" : "none"}
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <Star size={18} strokeWidth={1.9} fill={pinned ? "currentColor" : "none"} aria-hidden="true" />
         </button>
         <button className="close" aria-label="Close listing" onClick={onClose}>
-          ✕
+          <X size={18} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
 
@@ -323,10 +316,7 @@ export default function DetailSheet({
                 >
                   <span className="map-open">
                     <span className="map-pin">
-                      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 21s7-6.1 7-11a7 7 0 10-14 0c0 4.9 7 11 7 11z" />
-                        <circle cx="12" cy="10" r="2.6" />
-                      </svg>
+                      <MapPin size={13} strokeWidth={2} aria-hidden="true" />
                     </span>
                     Open in Maps
                   </span>
@@ -343,15 +333,7 @@ export default function DetailSheet({
 
           {messaged || sent ? (
             <div className="messaged-note">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 5.5h16a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0119.5 17H9l-5 4v-4H4A1.5 1.5 0 012.5 15.5V7A1.5 1.5 0 014 5.5z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <MessageSquare size={14} strokeWidth={1.9} aria-hidden="true" />
               You messaged this seller
             </div>
           ) : null}
@@ -378,15 +360,7 @@ export default function DetailSheet({
 
       <div className="sheet-actions">
         <button className="icon-btn" aria-label="Hide listing" onClick={onHide}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0112 6c5 0 9 4.5 9 6a11 11 0 01-2.3 3M6.3 8.2A14 14 0 003 12c0 1.5 4 6 9 6a9.7 9.7 0 003.6-.7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-            />
-          </svg>
+          <EyeOff size={18} strokeWidth={1.9} aria-hidden="true" />
         </button>
 
         {canSend ? (

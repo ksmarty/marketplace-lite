@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, challengeShot, type ChallengePage } from "../api";
 
@@ -137,7 +138,7 @@ export default function ChallengeSheet({
       <div className="settings-head">
         <h2>Security check</h2>
         <button className="close" aria-label="Close" onClick={onClose}>
-          ✕
+          <X size={18} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
 

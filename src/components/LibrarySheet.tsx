@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { imageUrl } from "../api";
 import type { Saved } from "../store";
 import { shortAge } from "../time";
@@ -24,20 +25,29 @@ export default function LibrarySheet({
   onClose,
   onOpen,
   onUnhide,
+  onHideAll,
 }: {
   kind: LibraryKind;
   entries: { id: string; entry: Saved }[];
   onClose: () => void;
   onOpen: (id: string) => void;
   onUnhide: (id: string) => void;
+  onHideAll?: () => void;
 }) {
   return (
     <div className="settings">
       <div className="settings-head">
         <h2>{TITLES[kind]}</h2>
-        <button className="close" aria-label="Close" onClick={onClose}>
-          ✕
-        </button>
+        <div className="settings-head-actions">
+          {onHideAll && entries.length ? (
+            <button className="ghost small" onClick={onHideAll}>
+              Hide all
+            </button>
+          ) : null}
+          <button className="close" aria-label="Close" onClick={onClose}>
+            <X size={18} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </div>
       </div>
       <div className="settings-scroll">
         {entries.length === 0 ? (

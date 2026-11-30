@@ -67,7 +67,14 @@ function api(path) {
   if (path.startsWith("/api/search")) {
     return {
       area: { requested: "Toronto", slug: "toronto", city: "Toronto", matched: true, coords: { lat: 43.648, lon: -79.3872 }, radius: null },
-      listings: [LISTING, { ...LISTING, id: "1002", title: "Grey sofa", image: null }],
+      // Enough cards that the feed actually scrolls — the scroll-then-open
+      // check is meaningless on a page that fits in one screen.
+      listings: Array.from({ length: 12 }, (_, index) => ({
+        ...LISTING,
+        id: `${1000 + index}`,
+        title: index ? `Grey sofa ${index}` : LISTING.title,
+        image: index ? null : LISTING.image,
+      })),
       page: 0,
       next: false,
       source: null,
@@ -321,6 +328,50 @@ async function main() {
   await page.locator(".sheet-bar button.close").click({ timeout: 4000 });
   await page.waitForSelector(".sheet", { state: "detached", timeout: 5000 });
   check("sheet close works", true);
+
+  // Scrolling the feed before opening a listing used to lift the whole sheet by
+  // the scroll offset, so its box ended halfway up the screen with the feed
+  // showing underneath. The fix was to stop freezing the body; this check keeps
+  // the failure reproducible — tap a card that is already on screen, without
+  // letting the test scroll it into view first.
+  await page.evaluate(() => window.scrollTo(0, 320));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const target = await page.evaluate(() => {
+    const card = [...document.querySelectorAll(".card")].find((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top > 120 && rect.bottom < innerHeight - 120;
+    });
+    if (!card) return null;
+    const rect = card.getBoundingClientRect();
+    return {
+      x: Math.round(rect.left + rect.width / 2),
+      y: Math.round(rect.top + rect.height / 2),
+      scrollY: Math.round(window.scrollY),
+    };
+  });
+  if (target) {
+    await page.mouse.click(target.x, target.y);
+    await page.waitForSelector(".sheet", { timeout: 10000 });
+    await page_helpers.settle(page);
+    const box = await page.evaluate(() => {
+      const rect = document.querySelector(".sheet").getBoundingClientRect();
+      return {
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
+        viewport: innerHeight,
+        scrollY: Math.round(window.scrollY),
+      };
+    });
+    check(
+      "a listing opened after scrolling still fills the screen",
+      box.top === 0 && Math.abs(box.bottom - box.viewport) <= 1,
+      `scrolled ${box.scrollY}, sheet ${box.top}..${box.bottom} of ${box.viewport}`,
+    );
+    await page.locator(".sheet-bar button.close").click({ timeout: 4000 });
+    await page.waitForSelector(".sheet", { state: "detached", timeout: 5000 });
+  } else {
+    check("a listing opened after scrolling still fills the screen", false, "no card was on screen to tap");
+  }
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("no horizontal overflow", overflow <= 0, `${overflow}px`);

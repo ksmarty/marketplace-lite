@@ -1,3 +1,4 @@
+import { Eye, Star } from "lucide-react";
 import { imageUrl, type Card } from "../api";
 import { shortAge } from "../time";
 
@@ -48,10 +49,7 @@ export default function ListingCard({
         {messaged ? <span className="pill">Messaged</span> : null}
         {viewed ? (
           <span className="seen" aria-label="Viewed" title="Viewed">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z" />
-              <circle cx="12" cy="12" r="2.6" />
-            </svg>
+            <Eye size={13} strokeWidth={2.2} aria-hidden="true" />
           </span>
         ) : null}
         {card.sold ? <span className="sold">Sold</span> : null}
@@ -65,15 +63,7 @@ export default function ListingCard({
           onPin();
         }}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.6 9.7l5.8-.8z"
-            fill={pinned ? "currentColor" : "none"}
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <Star size={17} strokeWidth={1.9} fill={pinned ? "currentColor" : "none"} aria-hidden="true" />
       </button>
       <div className="meta">
         <div className="price">{card.price || "Free"}</div>

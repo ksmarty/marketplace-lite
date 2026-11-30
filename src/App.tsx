@@ -200,6 +200,16 @@ export default function App() {
           onClose={pop}
           onOpen={openLibraryCard}
           onUnhide={listing.unhide}
+          onHideAll={
+            top.lib === "viewed"
+              ? () => {
+                  listing.hideMany(libraryEntries("viewed").map(({ id, entry }) => ({ id, ...entry })));
+                  // Close the list so the change is visible: the feed behind it
+                  // no longer has those cards.
+                  pop();
+                }
+              : undefined
+          }
         />
       ) : null}
 

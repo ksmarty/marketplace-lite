@@ -1,3 +1,4 @@
+import { ArrowUpDown, Clock, MapPin, Menu, Tag, TagX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, blockedUntil, isSessionError, type Area, type Card } from "../api";
 import {
@@ -19,51 +20,6 @@ const AGES = [0, 1, 2, 3, 7, 14, 30, 90];
 
 function radiusLabel(radius: number) {
   return radius ? `${radius} km` : "Any distance";
-}
-
-const ICON = {
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.7,
-  strokeLinecap: "round" as const,
-  strokeLinejoin: "round" as const,
-};
-
-function PinIcon() {
-  return (
-    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
-      <path d="M12 21s6-5.4 6-10a6 6 0 1 0-12 0c0 4.6 6 10 6 10z" />
-      <circle cx="12" cy="11" r="2.2" />
-    </svg>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
-      <circle cx="12" cy="12" r="8.2" />
-      <path d="M12 7.6V12l3 1.8" />
-    </svg>
-  );
-}
-
-function SortIcon() {
-  return (
-    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
-      <path d="M7 4.5v15M7 4.5L4 8m3-3.5L10 8" />
-      <path d="M17 19.5v-15M17 19.5L14 16m3 3.5L20 16" />
-    </svg>
-  );
-}
-
-function TagIcon() {
-  return (
-    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
-      <path d="M4 11.6V5.4A1.4 1.4 0 0 1 5.4 4h6.2c.4 0 .7.1 1 .4l7 7c.5.5.5 1.3 0 1.8l-5.4 5.4c-.5.5-1.3.5-1.8 0l-7-7a1.4 1.4 0 0 1-.4-1z" />
-      <circle cx="8.4" cy="8.4" r="1.2" />
-      <path className="slash" d="M4.5 19.5l15-15" />
-    </svg>
-  );
 }
 
 function ageLabel(days: number) {
@@ -350,21 +306,13 @@ export default function SearchView({
             }}
           />
           <button className="icon" aria-label="You" onClick={onOpenSettings}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M4 7h16M4 12h16M4 17h16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </svg>
+            <Menu size={19} strokeWidth={1.9} aria-hidden="true" />
           </button>
         </div>
 
         <div className="filters">
           <button className="chip location" onClick={() => setCityOpen(true)}>
-            <PinIcon />
+            <MapPin className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
             <span className="chip-text">{city}</span>
             <span className="caret" />
           </button>
@@ -382,7 +330,7 @@ export default function SearchView({
               title={ageLabel(prefs.ageDays)}
               onClick={() => setPicker("time")}
             >
-              <ClockIcon />
+              <Clock className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
             </button>
             {debounced ? (
               <button
@@ -391,7 +339,7 @@ export default function SearchView({
                 title={sortLabel(prefs.sort)}
                 onClick={() => setPicker("sort")}
               >
-                <SortIcon />
+                <ArrowUpDown className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
               </button>
             ) : null}
             <button
@@ -400,7 +348,11 @@ export default function SearchView({
               title={prefs.hideFree ? "Free hidden" : "No free"}
               onClick={() => setPrefs({ hideFree: !prefs.hideFree })}
             >
-              <TagIcon />
+              {prefs.hideFree ? (
+                <TagX className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
+              ) : (
+                <Tag className="chip-icon" size={17} strokeWidth={1.8} aria-hidden />
+              )}
             </button>
             {loading ? <span className="spinner" /> : null}
           </div>
