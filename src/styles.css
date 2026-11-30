@@ -26,6 +26,15 @@ body,
   height: 100%;
 }
 
+/* The document never scrolls: the app is one screen tall and the list has its
+   own scroller. A scrolled document is what let a drag on a listing's footer
+   move the whole sheet, and what could leave a sheet sitting part way up the
+   screen on iOS, where a fixed overlay is measured against the layout viewport
+   the page has scrolled past. */
+body {
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -69,7 +78,8 @@ img {
 /* ---------- login ---------- */
 
 .login {
-  min-height: 100%;
+  height: 100%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -223,15 +233,20 @@ img {
 /* ---------- search shell ---------- */
 
 .search-view {
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding-bottom: calc(28px + var(--safe-bottom));
 }
 
 .topbar {
-  position: sticky;
-  top: 0;
+  /* Not sticky: it sits above a list that scrolls inside the app, so there is
+     nothing for it to stick to. It is still the containing block for the
+     history dropdown. */
+  position: relative;
   z-index: 10;
   background: rgba(10, 10, 12, 0.86);
   backdrop-filter: saturate(160%) blur(18px);
@@ -533,8 +548,12 @@ img {
 /* ---------- results ---------- */
 
 .results {
-  padding: 12px 14px 0;
-  min-height: 60vh;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px calc(28px + var(--safe-bottom));
 }
 
 .result-meta {
@@ -609,18 +628,6 @@ img {
 
 /* Top left: the pin button owns the top right corner, the age the bottom left
    and the viewed eye the bottom right. */
-.pill {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  background: rgba(47, 124, 246, 0.92);
-  border-radius: 999px;
-  padding: 3px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #fff;
-}
-
 .dot {
   position: absolute;
   top: 9px;
@@ -632,21 +639,37 @@ img {
 }
 
 /* "Seen" reads at a glance; the 7px dot before it was easy to miss. */
-.seen {
+/* Both states are icons in one corner: a word here competed with the title and
+   the price, and "messaged" is the one worth colouring. */
+.badges {
   position: absolute;
   right: 7px;
   bottom: 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge {
   display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
+  border-radius: 999px;
+}
+
+.badge.seen {
   background: rgba(0, 0, 0, 0.58);
   backdrop-filter: blur(6px);
-  border-radius: 999px;
   color: #e9e9ee;
 }
 
-.seen svg {
+.badge.msg {
+  background: rgba(47, 124, 246, 0.92);
+  color: #fff;
+}
+
+.badge svg {
   width: 13px;
   height: 13px;
 }
@@ -1278,7 +1301,10 @@ body.sheet-open {
 /* ── v2: gesture shell, library, viewer, thread, filters ─────────────── */
 
 .app {
-  min-height: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 /* Close button lives in a floating bar: top right, and stays there while
@@ -1517,6 +1543,10 @@ body.sheet-open {
   right: 0;
   z-index: 20;
   display: grid;
+  /* Rows keep their own height and start at the top edge: stretching them to
+     fill the box is what centred a one-line term in the middle of the screen. */
+  align-content: start;
+  grid-auto-rows: min-content;
   gap: 8px;
   padding: 10px 14px 14px;
   background: var(--surface);
@@ -1527,10 +1557,13 @@ body.sheet-open {
 }
 
 /* Focused search: the list is the only thing on screen, so it takes the room
-   and the results underneath are hidden rather than dimmed. */
+   and the results underneath are hidden rather than dimmed. A fixed height,
+   not a minimum: a minimum grows the box past the screen and the overflow
+   goes with it. */
 .history-list.solo {
   max-height: none;
-  min-height: calc(100vh - 132px);
+  height: calc(100vh - 132px);
+  height: calc(100dvh - 132px);
   box-shadow: none;
   border-bottom: 0;
 }

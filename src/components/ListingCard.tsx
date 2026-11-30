@@ -1,4 +1,4 @@
-import { Eye, Star } from "lucide-react";
+import { Eye, MessageSquare, Star } from "lucide-react";
 import { imageUrl, type Card } from "../api";
 import { shortAge } from "../time";
 
@@ -46,11 +46,19 @@ export default function ListingCard({
       <div className="thumb">
         {src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <span className="thumb-empty" />}
         {card.createdTime ? <span className="age">{shortAge(card.createdTime)}</span> : null}
-        {messaged ? <span className="pill">Messaged</span> : null}
-        {viewed ? (
-          <span className="seen" aria-label="Viewed" title="Viewed">
-            <Eye size={13} strokeWidth={2.2} aria-hidden="true" />
-          </span>
+        {messaged || viewed ? (
+          <div className="badges">
+            {messaged ? (
+              <span className="badge msg" aria-label="Messaged" title="Messaged">
+                <MessageSquare size={13} strokeWidth={2.2} aria-hidden="true" />
+              </span>
+            ) : null}
+            {viewed ? (
+              <span className="badge seen" aria-label="Viewed" title="Viewed">
+                <Eye size={13} strokeWidth={2.2} aria-hidden="true" />
+              </span>
+            ) : null}
+          </div>
         ) : null}
         {card.sold ? <span className="sold">Sold</span> : null}
       </div>

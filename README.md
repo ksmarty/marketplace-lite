@@ -37,11 +37,12 @@ yourself, and only if you switch that on.
   through an anchor laid over it, and a line under it says whether the pin is
   the seller's own area or just the middle of their city.
 - Card layout puts the price, the title and then the place on the bottom edge,
-  with the slack above it. The pin button owns the top right corner, the
-  *Messaged* pill the top left, the age the bottom left and the viewed eye the
-  bottom right — nothing sits under anything else.
+  with the slack above it. The pin button owns the top right corner, the age the
+  bottom left, and both states are icons in the bottom right — a blue speech
+  bubble for messaged, a grey eye for viewed — so no word competes with the
+  price or the title.
 - Every listing you open is remembered as viewed — a card carries an eye badge
-  in its photo corner and a dimmed title. The *Messaged* pill covers threads
+  in its photo corner and a dimmed title. The blue bubble covers threads
   started outside the app too: a listing's own payload carries
   `all_message_threads.is_empty`, so one server-rendered fetch answers it — no
   browser round trip, and the answer is cached per listing.
@@ -60,6 +61,9 @@ yourself, and only if you switch that on.
   happened to return, so it never falls back to the word "Area" while loading.
 - The listing footer is only what acts: hide, send, and *Open chat* when a
   thread already exists. No inline conversation to keep in sync.
+- The document itself never scrolls: the app is one screen tall and the feed
+  has its own scroller. That is why dragging on a listing's footer cannot move
+  the sheet, and why a sheet can never open part way up the screen on iOS.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
 - If Facebook answers with a security check (it does this to IPs that request a

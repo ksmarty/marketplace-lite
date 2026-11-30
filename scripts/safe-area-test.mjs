@@ -380,8 +380,16 @@ async function main() {
   // showing underneath. The fix was to stop freezing the body; this check keeps
   // the failure reproducible — tap a card that is already on screen, without
   // letting the test scroll it into view first.
-  await page.evaluate(() => window.scrollTo(0, 320));
+  // The feed scrolls inside the app now, not in the document.
+  await page.evaluate(() => {
+    document.querySelector(".results").scrollTop = 320;
+  });
   await new Promise((resolve) => setTimeout(resolve, 300));
+  const docScroll = await page.evaluate(() => {
+    window.scrollTo(0, 400);
+    return Math.round(window.scrollY);
+  });
+  check("the document itself never scrolls", docScroll === 0, `window.scrollY ${docScroll}`);
   const target = await page.evaluate(() => {
     const card = [...document.querySelectorAll(".card")].find((el) => {
       const rect = el.getBoundingClientRect();
@@ -392,7 +400,7 @@ async function main() {
     return {
       x: Math.round(rect.left + rect.width / 2),
       y: Math.round(rect.top + rect.height / 2),
-      scrollY: Math.round(window.scrollY),
+      scrollY: Math.round(document.querySelector(".results").scrollTop),
     };
   });
   if (target) {
@@ -405,13 +413,50 @@ async function main() {
         top: Math.round(rect.top),
         bottom: Math.round(rect.bottom),
         viewport: innerHeight,
-        scrollY: Math.round(window.scrollY),
+        scrollY: Math.round(document.querySelector(".results").scrollTop),
       };
     });
     check(
       "a listing opened after scrolling still fills the screen",
       box.top === 0 && Math.abs(box.bottom - box.viewport) <= 1,
       `scrolled ${box.scrollY}, sheet ${box.top}..${box.bottom} of ${box.viewport}`,
+    );
+
+    // Dragging on the footer used to move the sheet, because the document was
+    // the scroll container and the bar's drag chained into it.
+    const bar = await page.locator(".sheet-actions").boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const drag = async (from, dy) => {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: from.x, y: from.y }],
+      });
+      for (let i = 1; i <= 6; i += 1) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: from.x, y: from.y + (dy * i) / 6 }],
+        });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const from = { x: Math.round(bar.x + bar.width / 2), y: Math.round(bar.y + bar.height / 2) };
+    await drag(from, -180);
+    await drag(from, 120);
+    await page_helpers.settle(page);
+    const after = await page.evaluate(() => {
+      const rect = document.querySelector(".sheet").getBoundingClientRect();
+      const scroller = document.querySelector(".sheet-scroll");
+      return {
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
+        list: scroller ? Math.round(scroller.scrollTop) : -1,
+        doc: Math.round(window.scrollY),
+      };
+    });
+    check(
+      "dragging the footer moves nothing",
+      after.top === 0 && Math.abs(after.bottom - box.viewport) <= 1 && after.doc === 0 && after.list === 0,
+      `sheet ${after.top}..${after.bottom}, list ${after.list}, window ${after.doc}`,
     );
     await page.locator(".sheet-bar button.close").click({ timeout: 4000 });
     await page.waitForSelector(".sheet", { state: "detached", timeout: 5000 });
