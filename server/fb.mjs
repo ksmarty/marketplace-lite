@@ -711,7 +711,10 @@ export async function item(id, cookie) {
         : null,
     place: (place && place.location_text && place.location_text.text) || null,
   };
-  const detail = (o) => ({ ...toDetail(o, id), ...extras });
+  const detail = (o) => {
+    const base = toDetail(o, id);
+    return { ...base, ...extras, place: extras.place || base.place || null };
+  };
 
   if (chosen && chosen.marketplace_listing_title) return detail(chosen);
   if (sameId) return detail(sameId);

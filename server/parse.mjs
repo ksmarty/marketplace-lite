@@ -154,13 +154,21 @@ function sellerOf(o) {
 
 function placeOf(o) {
   const geo = o?.location?.reverse_geocode ?? {};
+  const text = o?.location_text?.text ? String(o.location_text.text) : null;
+  const parts = text
+    ? text
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
   return {
-    city: geo.city ?? null,
-    state: geo.state ?? null,
-    label:
-      (o?.location_text?.text && String(o.location_text.text).split(",")[0].trim()) ||
-      geo.city ||
-      null,
+    city: geo.city ?? parts[0] ?? null,
+    state: geo.state ?? parts[1] ?? null,
+    // First segment of the location the seller attached: a neighbourhood when
+    // Facebook renders one ("Scarborough, Toronto, ON"), otherwise the city.
+    label: parts[0] || geo.city || null,
+    // The whole string Facebook shows ("Toronto, ON") — always fuller than city.
+    place: text || [geo.city, geo.state].filter(Boolean).join(", ") || null,
   };
 }
 
@@ -176,6 +184,7 @@ export function toCard(o) {
     city: place.city,
     state: place.state,
     area: place.label,
+    place: place.place,
     sellerId: seller.id,
     sellerName: seller.name,
     sold: !!o.is_sold,

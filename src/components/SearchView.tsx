@@ -20,6 +20,51 @@ function radiusLabel(radius: number) {
   return radius ? `${radius} km` : "Any distance";
 }
 
+const ICON = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.7,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+};
+
+function PinIcon() {
+  return (
+    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
+      <path d="M12 21s6-5.4 6-10a6 6 0 1 0-12 0c0 4.6 6 10 6 10z" />
+      <circle cx="12" cy="11" r="2.2" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M12 7.6V12l3 1.8" />
+    </svg>
+  );
+}
+
+function SortIcon() {
+  return (
+    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
+      <path d="M7 4.5v15M7 4.5L4 8m3-3.5L10 8" />
+      <path d="M17 19.5v-15M17 19.5L14 16m3 3.5L20 16" />
+    </svg>
+  );
+}
+
+function TagIcon() {
+  return (
+    <svg className="chip-icon" viewBox="0 0 24 24" aria-hidden="true" {...ICON}>
+      <path d="M4 11.6V5.4A1.4 1.4 0 0 1 5.4 4h6.2c.4 0 .7.1 1 .4l7 7c.5.5.5 1.3 0 1.8l-5.4 5.4c-.5.5-1.3.5-1.8 0l-7-7a1.4 1.4 0 0 1-.4-1z" />
+      <circle cx="8.4" cy="8.4" r="1.2" />
+      <path className="slash" d="M4.5 19.5l15-15" />
+    </svg>
+  );
+}
+
 function ageLabel(days: number) {
   if (!days) return "Any time";
   if (days === 1) return "1 day";
@@ -276,39 +321,46 @@ export default function SearchView({
 
         <div className="filters">
           <button className="chip location" onClick={() => setCityOpen(true)}>
-            {city}
+            <PinIcon />
+            <span className="chip-text">{city}</span>
             <span className="caret" />
           </button>
-          <button
-            className={`chip${prefs.radius ? " on" : ""}`}
-            onClick={() => setPicker("distance")}
-          >
-            {radiusLabel(prefs.radius)}
-            <span className="caret" />
-          </button>
-          <button
-            className={`chip${prefs.ageDays ? " on" : ""}`}
-            onClick={() => setPicker("time")}
-          >
-            {ageLabel(prefs.ageDays)}
-            <span className="caret" />
-          </button>
-          {debounced ? (
+          <div className="filters-scroll">
             <button
-              className={`chip${prefs.sort === "auto" ? "" : " on"}`}
-              onClick={() => setPicker("sort")}
+              className={`chip${prefs.radius ? " on" : ""}`}
+              onClick={() => setPicker("distance")}
             >
-              {sortLabel(prefs.sort)}
+              {radiusLabel(prefs.radius)}
               <span className="caret" />
             </button>
-          ) : null}
-          <button
-            className={`chip${prefs.hideFree ? " on" : ""}`}
-            onClick={() => setPrefs({ hideFree: !prefs.hideFree })}
-          >
-            {prefs.hideFree ? "Free hidden" : "No free"}
-          </button>
-          {loading ? <span className="spinner" /> : null}
+            <button
+              className={`chip icon${prefs.ageDays ? " on" : ""}`}
+              aria-label={`Posted: ${ageLabel(prefs.ageDays)}`}
+              title={ageLabel(prefs.ageDays)}
+              onClick={() => setPicker("time")}
+            >
+              <ClockIcon />
+            </button>
+            {debounced ? (
+              <button
+                className={`chip icon${prefs.sort === "auto" ? "" : " on"}`}
+                aria-label={`Sort: ${sortLabel(prefs.sort)}`}
+                title={sortLabel(prefs.sort)}
+                onClick={() => setPicker("sort")}
+              >
+                <SortIcon />
+              </button>
+            ) : null}
+            <button
+              className={`chip icon${prefs.hideFree ? " on" : ""}`}
+              aria-label={prefs.hideFree ? "Free listings hidden" : "Hide free listings"}
+              title={prefs.hideFree ? "Free hidden" : "No free"}
+              onClick={() => setPrefs({ hideFree: !prefs.hideFree })}
+            >
+              <TagIcon />
+            </button>
+            {loading ? <span className="spinner" /> : null}
+          </div>
         </div>
 
         {historyOpen && history.length ? (

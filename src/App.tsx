@@ -179,7 +179,6 @@ export default function App() {
           }}
           onPin={() => pin(top.card)}
           onMessaged={(sellerId) => listing.markMessaged(top.card.id, sellerId)}
-          onUnmessaged={() => listing.unmarkMessaged(top.card.id)}
           onSwipe={swipe}
         />
       ) : null}

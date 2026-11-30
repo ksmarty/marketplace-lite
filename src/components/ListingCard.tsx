@@ -19,6 +19,8 @@ export default function ListingCard({
   onPin: () => void;
 }) {
   const src = imageUrl(card.image);
+  const where =
+    card.area && card.area !== card.city ? card.area : card.place || card.city || "";
   return (
     <div
       className={[
@@ -44,7 +46,15 @@ export default function ListingCard({
         {src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <span className="thumb-empty" />}
         {card.createdTime ? <span className="age">{shortAge(card.createdTime)}</span> : null}
         {messaged ? <span className="pill">Messaged</span> : null}
-        {!messaged && viewed ? <span className="dot" /> : null}
+        {viewed ? (
+          <span className="seen">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z" />
+              <circle cx="12" cy="12" r="2.6" />
+            </svg>
+            Seen
+          </span>
+        ) : null}
         {card.sold ? <span className="sold">Sold</span> : null}
       </div>
       <button
@@ -70,7 +80,7 @@ export default function ListingCard({
         <div className="price">{card.price || "Free"}</div>
         <div className="title">{card.title}</div>
         <div className="city">
-          {card.city || ""}
+          {where}
           {card.km ? ` · ${card.km} km` : ""}
         </div>
       </div>

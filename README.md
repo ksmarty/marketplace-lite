@@ -17,21 +17,26 @@ yourself, and only if you switch that on.
   the default), Newest, Lowest price and Highest price — the order is applied
   here to results already filtered to your query, so a sort never drags in
   unrelated listings.
-- A **No free** chip hides the free stuff (and keeps its setting).
+- Compact icon chips for posted-within, sort and *No free* (which hides the free
+  stuff and keeps its setting), next to a full-width area chip that never
+  truncates the city name.
 - Infinite scroll. Each scroll pulls another slice from a different sort order,
   then from the neighbouring cities inside your radius.
-- Photos open full screen with pinch-zoom and pan; the detail sheet shows
+- Photos fill the frame and swipe between each other with the browser's own
+  snapping scroll; one tap zooms (pinch and pan from there), so the picture never
+  drifts under your finger before you ask for it. The detail sheet shows the
   description, seller rating, map and how long ago it was posted ("yesterday",
-  "8 weeks ago").
-- Every listing you open is remembered as viewed; anything you messaged or hid
-  is remembered too, so a card can say *viewed 3 days ago* or *you messaged this
-  seller* before you tap it.
+  "8 weeks ago"), with the place Facebook attaches ("Toronto, ON"), not just the
+  city.
+- Every listing you open is remembered as viewed — a card carries a *Seen* pill
+  and a dimmed title — and anything you messaged is remembered too, so a card can
+  say *Messaged* before you tap it.
 - Star a listing to keep it at hand; hide one to stop seeing it. Both lists live
   in Settings, alongside Viewed and Messaged.
 - Recent searches and city suggestions are full-width rows, so a long place
   name is readable and easy to hit.
-- The conversation with a seller is shown inline, read from your own Messenger
-  thread for that listing.
+- The listing footer is only what acts: hide, send, and *Open chat* when a
+  thread already exists. No inline conversation to keep in sync.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
 - If Facebook answers with a security check (it does this to IPs that request a
@@ -168,8 +173,9 @@ Two modes, switched in Settings → Sending.
   posts it for you. Facebook has no supported API for Marketplace messages, so
   `server/messenger.mjs` opens the listing in a headless Chromium (the one
   already used for sign-in), presses the listing's own message button, types,
-  presses Enter, then confirms the text landed in the thread. *Send* asks for a
-  second tap before anything leaves the device.
+  presses Enter, then confirms the text landed in the thread. An edited message
+  leaves on one tap; the prefilled one asks first (*Send as is?*) because you may
+  not have meant it. After that the footer offers *Send again* and *Open chat*.
 
 Nothing else in this app writes. Searching, opening listings and hiding are all
 local or plain GETs.

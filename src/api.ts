@@ -8,6 +8,10 @@ export type Card = {
   image: string | null;
   city: string | null;
   state: string | null;
+  /** Neighbourhood when Facebook renders one, otherwise the city. */
+  area?: string | null;
+  /** The full location string Facebook shows, e.g. "Toronto, ON". */
+  place?: string | null;
   sellerId: string | null;
   sellerName: string | null;
   sold: boolean;

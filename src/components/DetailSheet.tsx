@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, imageUrl, type Card, type Detail, type Thread } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, imageUrl, type Card, type Detail } from "../api";
 import { longAge } from "../time";
 import PhotoViewer from "./PhotoViewer";
-import { useBrowserNote } from "../useBrowserNote";
 
 function ratingStars(average: number) {
   const rounded = Math.round(average);
@@ -30,8 +29,6 @@ function openMessengerApp(sellerId: string) {
   }, 1400);
 }
 
-const threadMemo = new Map<string, Thread>();
-
 export default function DetailSheet({
   card,
   cookie,
@@ -42,7 +39,6 @@ export default function DetailSheet({
   onHide,
   onPin,
   onMessaged,
-  onUnmessaged,
   onSwipe,
 }: {
   card: Card;
@@ -54,25 +50,26 @@ export default function DetailSheet({
   onHide: () => void;
   onPin: () => void;
   onMessaged: (sellerId: string | null) => void;
-  onUnmessaged: () => void;
   onSwipe: (direction: 1 | -1) => void;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [zoomed, setZoomed] = useState(false);
-  const [draft, setDraft] = useState(
-    `Hi, is this still available? (${card.title}${card.price ? ` · ${card.price}` : ""})`,
-  );
+  const defaultDraft = `Hi, is this still available? (${card.title}${
+    card.price ? ` · ${card.price}` : ""
+  })`;
+  const [draft, setDraft] = useState(defaultDraft);
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [thread, setThread] = useState<Thread | null>(null);
-  const [threadState, setThreadState] = useState<"idle" | "loading" | "done">("idle");
-  const browserNote = useBrowserNote(threadState === "loading");
   const gallery = useRef<HTMLDivElement | null>(null);
   const sellerId = detail?.seller?.id || card.sellerId || "";
   const touch = useRef<{ x: number; y: number; fromGallery: boolean } | null>(null);
+  // A prefilled message is a convenience, not a decision: an unedited one asks
+  // before it goes out, an edited one does not.
+  const edited = draft.trim() !== defaultDraft.trim();
+  const wasMessaged = messaged || sent;
 
   useEffect(() => {
     let live = true;
@@ -89,36 +86,10 @@ export default function DetailSheet({
     };
   }, [cookie, card.id]);
 
-  const loadThread = useCallback(() => {
-    if (!cookie || !messaged) return;
-    // A thread read drives a real browser, so remember the answer for the tab's
-    // lifetime and re-opening the same listing is instant.
-    const memoKey = `${card.id}:${card.sellerId || ""}`;
-    const remembered = threadMemo.get(memoKey);
-    if (remembered) {
-      setThread(remembered);
-      setThreadState("done");
-      return;
-    }
-    setThreadState("loading");
-    api
-      .thread(cookie, card.id, card.sellerId || "")
-      .then((next) => {
-        threadMemo.set(`${card.id}:${card.sellerId || ""}`, next);
-        setThread(next);
-        setThreadState("done");
-      })
-      .catch(() => setThreadState("done"));
-  }, [cookie, messaged, card.id, sellerId]);
-
-  useEffect(() => {
-    loadThread();
-  }, [loadThread]);
-
   const photos = detail?.photos?.length ? detail.photos : card.image ? [card.image] : [];
-  const place = detail?.place || card.city || "";
+  const place = detail?.place || card.place || card.city || "";
   const km = card.km ? `${card.km} km · ` : "";
-  const canSend = sendMode === "app" && !messaged && !sent;
+  const canSend = sendMode === "app" && !sent;
 
   const submitSend = async () => {
     // The seller id comes from the card, so a tap does not have to wait for the
@@ -127,7 +98,7 @@ export default function DetailSheet({
       setSendError("This listing has no seller to message.");
       return;
     }
-    if (!confirming) {
+    if (!edited && !confirming) {
       setConfirming(true);
       window.setTimeout(() => setConfirming(false), 4000);
       return;
@@ -138,7 +109,6 @@ export default function DetailSheet({
       await api.message(cookie, sellerId, card.id, draft);
       setSent(true);
       onMessaged(sellerId);
-      loadThread();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : "Could not send that.");
     } finally {
@@ -150,7 +120,10 @@ export default function DetailSheet({
   const handOff = () => {
     const text = draft.trim();
     if (text) navigator.clipboard?.writeText(text).catch(() => {});
-    if (sellerId) openMessengerApp(sellerId);
+    if (sellerId) {
+      openMessengerApp(sellerId);
+      onMessaged(sellerId);
+    }
   };
 
   const scrollToPhoto = (next: number) => {
@@ -303,28 +276,18 @@ export default function DetailSheet({
           ) : null}
 
           {messaged || sent ? (
-            <section className="thread">
-              <div className="section-title">Conversation</div>
-              {threadState === "loading" ? (
-                <div className="thread-loading">
-                  <span className="spinner" />
-                  {browserNote || "Loading messages…"}
-                </div>
-              ) : thread?.messages?.length ? (
-                thread.messages.map((m, i) => (
-                  <div key={i} className={`bubble${m.mine ? " mine" : ""}`}>
-                    <span className="bubble-text">{m.text}</span>
-                    <span className="bubble-time">{m.time}</span>
-                  </div>
-                ))
-              ) : (
-                <div className="thread-loading">
-                  {threadState === "done"
-                    ? "Messages stay in Messenger — open it to read the thread."
-                    : ""}
-                </div>
-              )}
-            </section>
+            <div className="messaged-note">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 5.5h16a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0119.5 17H9l-5 4v-4H4A1.5 1.5 0 012.5 15.5V7A1.5 1.5 0 014 5.5z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              You messaged this seller
+            </div>
           ) : null}
         </div>
       </div>
@@ -347,34 +310,17 @@ export default function DetailSheet({
       ) : null}
 
       <div className="sheet-actions">
-        <div className="icon-group">
-          <button
-            className="icon-btn"
-            aria-label={messaged ? "Unmark as messaged" : "Mark as messaged"}
-            onClick={() => (messaged ? onUnmessaged() : onMessaged(sellerId))}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M4 5.5h16a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0119.5 17H9l-5 4v-4H4A1.5 1.5 0 012.5 15.5V7A1.5 1.5 0 014 5.5z"
-                fill={messaged ? "currentColor" : "none"}
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-          <button className="icon-btn" aria-label="Hide listing" onClick={onHide}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0112 6c5 0 9 4.5 9 6a11 11 0 01-2.3 3M6.3 8.2A14 14 0 003 12c0 1.5 4 6 9 6a9.7 9.7 0 003.6-.7"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </div>
+        <button className="icon-btn" aria-label="Hide listing" onClick={onHide}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0112 6c5 0 9 4.5 9 6a11 11 0 01-2.3 3M6.3 8.2A14 14 0 003 12c0 1.5 4 6 9 6a9.7 9.7 0 003.6-.7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
 
         {canSend ? (
           <button
@@ -383,16 +329,28 @@ export default function DetailSheet({
             onClick={submitSend}
             aria-busy={sending}
           >
-            {sending ? <span className="spinner light" /> : confirming ? "Tap to send" : sent ? "Sent" : "Send"}
+            {sending ? (
+              <span className="spinner light" />
+            ) : confirming ? (
+              "Send as is?"
+            ) : wasMessaged ? (
+              "Send again"
+            ) : (
+              "Send"
+            )}
           </button>
         ) : (
-          <button className="primary grow" onClick={handOff}>
-            {sent || messaged ? "Open Messenger" : "Message"}
+          <button
+            className="primary grow"
+            onClick={handOff}
+            disabled={!sellerId}
+          >
+            {wasMessaged ? "Open chat" : "Message"}
           </button>
         )}
-        {canSend && card.sellerId ? (
-          <button className="ghost small" onClick={handOff} aria-label="Open Messenger">
-            Messenger
+        {canSend && wasMessaged && sellerId ? (
+          <button className="ghost small" onClick={handOff}>
+            Open chat
           </button>
         ) : null}
       </div>
