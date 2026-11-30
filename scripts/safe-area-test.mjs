@@ -276,29 +276,28 @@ async function main() {
     `padding ${bar.padding}, button bottom ${bar.button}, limit ${bar.viewport - SAFE_BOTTOM}`,
   );
 
-  // iOS can size a fixed overlay from a shorter layout viewport than the screen
-  // the user sees, which used to leave the action bar floating above a band of
-  // empty space. Shrinking the sheet here reproduces exactly that shape: the bar
-  // must follow the viewport, not the sheet's own box.
+  // The bar is glued to the bottom edge of the sheet, and the sheet is the
+  // measured screen box — so shrinking the sheet has to move the bar with it.
+  // The old failure was the opposite: a fixed bar measured against a viewport
+  // shorter than the screen, hovering over a band of empty space.
   const shortSheet = await page.evaluate(() => {
     const sheet = document.querySelector(".sheet");
     sheet.style.height = "60vh";
-    sheet.style.bottom = "auto";
     const actions = document.querySelector(".sheet-actions").getBoundingClientRect();
+    const rect = sheet.getBoundingClientRect();
     const foot = document.querySelector(".sheet-foot");
     const out = {
-      viewport: innerHeight,
+      sheet: +rect.bottom.toFixed(1),
       bottom: +actions.bottom.toFixed(1),
       position: foot ? getComputedStyle(foot).position : null,
     };
     sheet.style.height = "";
-    sheet.style.bottom = "";
     return out;
   });
   check(
-    "action bar stays on the screen edge when the sheet is short",
-    shortSheet.position === "fixed" && Math.abs(shortSheet.bottom - shortSheet.viewport) <= 1,
-    `foot position ${shortSheet.position}, actions bottom ${shortSheet.bottom}, viewport ${shortSheet.viewport}`,
+    "action bar stays glued to the bottom of the box",
+    shortSheet.position === "absolute" && Math.abs(shortSheet.bottom - shortSheet.sheet) <= 1,
+    `actions bottom ${shortSheet.bottom}, sheet ${shortSheet.sheet}, foot ${shortSheet.position}`,
   );
 
   // The body must not be frozen to stop the list scrolling: iOS measures fixed
@@ -532,6 +531,34 @@ async function main() {
     };
   });
   check("messaged counts as seen", seenRule.msg && seenRule.seen, `messaged ${seenRule.msg}, viewed ${seenRule.seen}`);
+
+  // One height, three boxes. `--app-height` is measured in index.html because
+  // iOS reports a viewport that is not the screen; if the shell follows it but
+  // the sheet still resolves against the viewport, the phone's short reading
+  // shows up as a band of nothing between the bar and the edge of the screen.
+  await page.locator(".card .thumb").first().click();
+  await page.waitForSelector(".sheet", { timeout: 10000 });
+  await page_helpers.settle(page);
+  const follows = await page.evaluate(() => {
+    const root = document.documentElement;
+    const before = getComputedStyle(root).getPropertyValue("--app-height").trim();
+    root.style.setProperty("--app-height", "700px");
+    const bottom = (selector) => {
+      const el = document.querySelector(selector);
+      return el ? Math.round(el.getBoundingClientRect().bottom) : null;
+    };
+    const out = { app: bottom(".app"), sheet: bottom(".sheet"), foot: bottom(".sheet-foot") };
+    if (before) root.style.setProperty("--app-height", before);
+    else root.style.removeProperty("--app-height");
+    return out;
+  });
+  check(
+    "the shell, the sheet and the bar share one measured height",
+    follows.app === 700 && follows.sheet === 700 && follows.foot === 700,
+    `app ${follows.app}, sheet ${follows.sheet}, bar ${follows.foot}`,
+  );
+  await page.locator(".sheet-bar button.close").click({ timeout: 4000 });
+  await page.waitForSelector(".sheet", { state: "detached", timeout: 5000 });
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("no horizontal overflow", overflow <= 0, `${overflow}px`);

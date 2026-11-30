@@ -12,6 +12,66 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Market" />
     <meta name="format-detection" content="telephone=no" />
+    <script>
+      // iOS reports a web view that is not the screen. Installed, edge to edge
+      // under `black-translucent`, the shell can come back short and every bar
+      // measured from that number ends well above the bottom of the screen —
+      // the band of nothing below the footer. So the height is measured here,
+      // once, before the first paint, and published as `--app-height`: the
+      // tallest the viewport has reported in this orientation, capped at the
+      // screen, cached so a later short reading cannot shrink it again. (The
+      // same technique keeps TaskTick and portainer-mobile flush to the edge.)
+      (function () {
+        var KEY = "ml.app-height";
+        var root = document.documentElement;
+        var standalone =
+          window.navigator.standalone === true ||
+          window.matchMedia("(display-mode: standalone)").matches;
+        var orientation = window.matchMedia("(orientation: portrait)").matches ? "p" : "l";
+
+        function stored() {
+          try {
+            return JSON.parse(localStorage.getItem(KEY) || "{}")[orientation] || 0;
+          } catch (e) {
+            return 0;
+          }
+        }
+
+        function keep(px) {
+          try {
+            var all = JSON.parse(localStorage.getItem(KEY) || "{}");
+            all[orientation] = px;
+            localStorage.setItem(KEY, JSON.stringify(all));
+          } catch (e) {}
+        }
+
+        function set() {
+          var screenCap = Math.round(window.screen.height) || window.innerHeight;
+          var visual = window.visualViewport ? window.visualViewport.height : 0;
+          var seen = Math.min(screenCap, Math.max(window.innerHeight, visual));
+          var px = seen;
+          if (standalone) {
+            // Standalone never gets smaller: the keyboard and a transient
+            // toolbar shrink the visual viewport, not the screen.
+            px = Math.min(screenCap, Math.max(seen, stored()));
+            if (px > stored()) keep(px);
+          }
+          root.style.setProperty("--app-height", px + "px");
+        }
+
+        window.addEventListener("resize", set);
+        window.addEventListener("orientationchange", function () {
+          orientation = window.matchMedia("(orientation: portrait)").matches ? "p" : "l";
+          set();
+        });
+        window.addEventListener("pointerdown", set);
+        document.addEventListener("visibilitychange", function () {
+          if (!document.hidden) set();
+        });
+        if (window.visualViewport) window.visualViewport.addEventListener("resize", set);
+        set();
+      })();
+    </script>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
     <link rel="icon" type="image/png" href="icons/icon-192.png" />

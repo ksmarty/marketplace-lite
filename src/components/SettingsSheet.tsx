@@ -3,6 +3,16 @@ import type { Session } from "../api";
 import { X } from "lucide-react";
 import type { LibraryKind } from "./LibrarySheet";
 
+/* What the viewport says it is, and the box the app lays itself out in. They
+   should match; when they do not, the phone came back short and this line says
+   so. It is the difference between a short web view and a layout bug. */
+function readView() {
+  const box = getComputedStyle(document.documentElement)
+    .getPropertyValue("--app-height")
+    .trim();
+  return `${window.innerWidth}×${window.innerHeight} · box ${parseInt(box, 10) || window.innerHeight}`;
+}
+
 export default function SettingsSheet({
   session,
   counts,
@@ -25,14 +35,15 @@ export default function SettingsSheet({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  /* The real numbers the web view reports, not the ones the stylesheet hopes
-     for. A shell that ends short of the screen is a viewport question, and
-     this line is the only place it can be read off a phone. */
-  const [view, setView] = useState(() => `${window.innerWidth}×${window.innerHeight}`);
+  /* Two numbers, not one: what the viewport says it is, and the box the app
+     actually lays itself out in. They should match. If they do not, the phone
+     is the one that came back short and the line says so — which is the whole
+     difference between a short web view and a layout bug. */
+  const [view, setView] = useState(readView);
   useEffect(() => {
-    const read = () => setView(`${window.innerWidth}×${window.innerHeight}`);
-    window.addEventListener("resize", read);
-    return () => window.removeEventListener("resize", read);
+    const update = () => setView(readView());
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
   }, []);
 
   const copyToken = async () => {

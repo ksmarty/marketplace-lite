@@ -30,10 +30,18 @@ body,
    feed has its own scroller. Pinning the body to the viewport is what stops
    iOS from rubber-banding the whole app when a drag starts on a listing's
    footer — overflow alone still lets WebKit bounce the page, which is what
-   lifted the sheet and left a band of empty space at the bottom. */
+   lifted the sheet and left a band of empty space at the bottom.
+
+   The height is `--app-height`, measured in index.html before first paint. A
+   viewport unit would be a guess about what iOS thinks the screen is, and on a
+   phone it guesses short: that guess, not the layout, is what left a band of
+   nothing below the footer. */
 body {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100vh);
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -792,8 +800,13 @@ body.sheet-open {
 }
 
 .sheet {
+  /* Fixed to the measured screen box too, not to `inset: 0`: a fixed element
+     resolves against the viewport, and the viewport is what came back short. */
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100vh);
   z-index: 40;
   background: var(--bg);
   display: flex;
@@ -1018,7 +1031,9 @@ body.sheet-open {
    band of empty space. The scroller is padded by the measured height so the
    text still ends above the bar. */
 .sheet-foot {
-  position: fixed;
+  /* Absolute, not fixed: the sheet is the measured screen box, so its own
+     bottom edge is the edge the bar belongs on. */
+  position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
@@ -1057,7 +1072,9 @@ body.sheet-open {
 /* The message dialog: the draft lives here, so nothing on the listing itself
    can send a message by accident. */
 .dialog-backdrop {
-  position: fixed;
+  /* Absolute inside the sheet, so it covers the same measured box the sheet
+     does instead of the viewport iOS may report short. */
+  position: absolute;
   inset: 0;
   z-index: 95;
   display: grid;
@@ -1141,7 +1158,10 @@ body.sheet-open {
 
 .settings {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100vh);
   z-index: 45;
   background: var(--bg);
   display: flex;
@@ -1309,12 +1329,9 @@ body.sheet-open {
 /* ── v2: gesture shell, library, viewer, thread, filters ─────────────── */
 
 .app {
-  height: 100%;
-  /* vh, not dvh: on iOS dvh shrinks to the space above the browser's bottom
-     bar, which leaves the shell — and every fixed bar measured against it —
-     ending well above the bottom of the screen. vh is the large viewport, so
-     the shell always reaches the edge. */
-  height: 100vh;
+  /* Never a viewport unit: see the note on body. `--app-height` is the screen
+     the phone reports, so the shell reaches the edge even when `vh` does not. */
+  height: var(--app-height, 100vh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1793,7 +1810,10 @@ body.sheet-open {
    competes with a pinch, a pan or a swipe. */
 .viewer {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100vh);
   z-index: 90;
   background: #000;
   animation: fade 0.16s ease;

@@ -63,18 +63,23 @@ yourself, and only if you switch that on.
   happened to return, so it never falls back to the word "Area" while loading.
 - The listing footer is only what acts: hide, send, and *Open chat* when a
   thread already exists. No inline conversation to keep in sync.
-- Settings ends with the build number and the viewport the phone reports
-  (`393×852`). It is the fastest way to tell a short web view from a layout
-  bug.
-- The document itself never scrolls: the body is pinned to the viewport, the
-  app is one screen tall (`100vh`, the large viewport — `dvh` shrinks to the
-  space above iOS's bottom bar and leaves the shell and its bars ending well
-  above the bottom of the screen) and the feed has its own scroller. That is
-  why a swipe that starts on a listing's footer cannot bounce the page, why
-  dragging there cannot move the sheet, and why a sheet can never open part
-  way up the screen or leave a band of empty space below the bar. The sheet
-  itself is not given a height at all: it spans whatever the viewport is, so
-  there is nothing to measure short.
+- Settings ends with the build number, the viewport the phone reports and the
+  box the app lays itself out in (`393×852 · box 852`). They should match; when
+  they do not, the phone came back short and that line says so — the difference
+  between a short web view and a layout bug.
+- The height of the app is measured, never guessed. iOS reports a web view that
+  is not the screen, so `100vh` and `100dvh` both come back short on a phone and
+  leave a band of nothing below the app. A small script in `index.html` reads
+  the tallest height the viewport reports before the first paint, keeps it per
+  orientation, and publishes it as `--app-height`; the shell, the sheet, the
+  settings screen, the photo viewer and the action bar are all sized from that
+  one number. (Same technique as portainer-mobile and TaskTick.)
+- The document itself never scrolls: the body is pinned to that measured box,
+  the app is one box tall, and the feed has its own scroller. That is why a
+  swipe that starts on a listing's footer cannot bounce the page, why dragging
+  there cannot move the sheet, and why a sheet can never open part way up the
+  screen. The action bar is positioned against the sheet's bottom edge, so it
+  lands on the same edge the sheet reaches.
 - A listing's photos still accept a vertical drag (`touch-action: pan-x pan-y`),
   so the listing scrolls from the photo, not just from the text below it.
 - If Facebook signs the saved session out, the app says so and offers to sign in
