@@ -63,12 +63,20 @@ yourself, and only if you switch that on.
   happened to return, so it never falls back to the word "Area" while loading.
 - The listing footer is only what acts: hide, send, and *Open chat* when a
   thread already exists. No inline conversation to keep in sync.
+- Settings ends with the build number and the viewport the phone reports
+  (`393×852`). It is the fastest way to tell a short web view from a layout
+  bug.
 - The document itself never scrolls: the body is pinned to the viewport, the
-  app is one screen tall (`100dvh`, so it follows the part of the screen you
-  can actually see) and the feed has its own scroller. That is why a swipe that
-  starts on a listing's footer cannot bounce the page, why dragging there
-  cannot move the sheet, and why a sheet can never open part way up the screen
-  or leave a band of empty space below the bar.
+  app is one screen tall (`100vh`, the large viewport — `dvh` shrinks to the
+  space above iOS's bottom bar and leaves the shell and its bars ending well
+  above the bottom of the screen) and the feed has its own scroller. That is
+  why a swipe that starts on a listing's footer cannot bounce the page, why
+  dragging there cannot move the sheet, and why a sheet can never open part
+  way up the screen or leave a band of empty space below the bar. The sheet
+  itself is not given a height at all: it spans whatever the viewport is, so
+  there is nothing to measure short.
+- A listing's photos still accept a vertical drag (`touch-action: pan-x pan-y`),
+  so the listing scrolls from the photo, not just from the text below it.
 - If Facebook signs the saved session out, the app says so and offers to sign in
   again instead of pretending the area is empty.
 - If Facebook answers with a security check (it does this to IPs that request a

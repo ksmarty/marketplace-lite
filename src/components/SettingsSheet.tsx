@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Session } from "../api";
 import { X } from "lucide-react";
 import type { LibraryKind } from "./LibrarySheet";
@@ -25,6 +25,15 @@ export default function SettingsSheet({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  /* The real numbers the web view reports, not the ones the stylesheet hopes
+     for. A shell that ends short of the screen is a viewport question, and
+     this line is the only place it can be read off a phone. */
+  const [view, setView] = useState(() => `${window.innerWidth}×${window.innerHeight}`);
+  useEffect(() => {
+    const read = () => setView(`${window.innerWidth}×${window.innerHeight}`);
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
 
   const copyToken = async () => {
     try {
@@ -103,7 +112,9 @@ export default function SettingsSheet({
         <p className="fineprint">
           Add to Home Screen from Safari's share sheet to run it like an app.
         </p>
-        <p className="fineprint version">Marketplace Lite {__APP_VERSION__}</p>
+        <p className="fineprint version">
+          Marketplace Lite {__APP_VERSION__} · {view}
+        </p>
       </div>
     </div>
   );

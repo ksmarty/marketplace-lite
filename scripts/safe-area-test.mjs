@@ -82,7 +82,10 @@ function api(path) {
     };
   }
   if (path.startsWith("/api/item/")) {
-    return { ...LISTING, description: "Barely worn.", photos: [null, null, null], delivery: ["Pickup"], seller: { id: "555", name: "Sara Evans" }, rating: null, coords: { lat: 43.6404, lon: -79.3927, source: "listing" }, messaged: false };
+    // Long enough that the sheet scrolls: the photo-drag check below needs
+    // somewhere to scroll to.
+    const description = Array.from({ length: 12 }, () => "Barely worn, pick up on the porch any evening.").join(" ");
+    return { ...LISTING, description, photos: [null, null, null], delivery: ["Pickup"], seller: { id: "555", name: "Sara Evans" }, rating: null, coords: { lat: 43.6404, lon: -79.3927, source: "listing" }, messaged: false };
   }
   if (path.startsWith("/api/messaged")) return { messaged: false };
   if (path.startsWith("/api/thread")) return { ok: false, reason: "empty-thread", title: null, messages: [] };
@@ -367,6 +370,40 @@ async function main() {
   await page.waitForTimeout(600);
   const pulled = await page.locator(".viewer").count();
   check("swiping down leaves the photo viewer", pulled === 0, pulled ? "viewer still open" : "");
+
+  // A shop listing can be scrolled by dragging on its photo. touch-action: pan-x
+  // used to swallow the gesture, so the photo was a dead zone for scrolling.
+  const room = await page.evaluate(() => {
+    const sc = document.querySelector(".sheet-scroll");
+    return { room: sc.scrollHeight - sc.clientHeight, top: sc.scrollTop, touch: getComputedStyle(document.querySelector(".gallery-track")).touchAction };
+  });
+  const trackBox = await page.locator(".gallery-track").boundingBox();
+  if (trackBox && room.room > 80) {
+    const x = Math.round(trackBox.x + trackBox.width / 2);
+    const y = Math.round(trackBox.y + trackBox.height * 0.72);
+    await touch("touchStart", [{ x, y }]);
+    for (const dy of [30, 70, 120, 170]) {
+      await touch("touchMove", [{ x, y: y - dy }]);
+      await page.waitForTimeout(40);
+    }
+    await touch("touchEnd", []);
+    await page.waitForTimeout(450);
+    const moved = await page.evaluate(() => ({
+      top: document.querySelector(".sheet-scroll").scrollTop,
+      left: Math.round(document.querySelector(".gallery-track").scrollLeft),
+    }));
+    check(
+      "a vertical drag on a photo scrolls the listing",
+      moved.top > 40 && moved.left === 0,
+      `scrollTop ${moved.top}, track left ${moved.left}, touch-action ${room.touch}`,
+    );
+    await page.evaluate(() => {
+      document.querySelector(".sheet-scroll").scrollTop = 0;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  } else {
+    check("a vertical drag on a photo scrolls the listing", false, `sheet has nothing to scroll (room ${room.room})`);
+  }
 
   // A real click proves the hit test, not just the geometry.
   await page.locator(".sheet-bar .icon-btn[aria-label='Pin listing']").click({ timeout: 4000 });

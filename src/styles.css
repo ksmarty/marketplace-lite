@@ -794,10 +794,6 @@ body.sheet-open {
 .sheet {
   position: fixed;
   inset: 0;
-  /* Same reason as .app: the foot is fixed to the viewport, so the sheet it
-     belongs to has to reach the same edge or the bar floats above a gap. */
-  height: 100vh;
-  height: 100dvh;
   z-index: 40;
   background: var(--bg);
   display: flex;
@@ -833,9 +829,10 @@ body.sheet-open {
   display: flex;
   overflow-x: auto;
   /* Without this, overflow-x:auto also makes y a scroll box and the photos can
-     be dragged up and down before anything is tapped. */
+     be dragged up and down on their own before anything is tapped. pan-y is
+     still allowed, so a vertical drag on a photo scrolls the listing. */
   overflow-y: hidden;
-  touch-action: pan-x;
+  touch-action: pan-x pan-y;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
   aspect-ratio: 1 / 1;
@@ -1313,10 +1310,11 @@ body.sheet-open {
 
 .app {
   height: 100%;
-  /* dvh, not a percentage: it follows the viewport the user can actually see,
-     so the shell never ends short of the screen when browser chrome shows or
-     hides. The percentage first is the fallback for anything without dvh. */
-  height: 100dvh;
+  /* vh, not dvh: on iOS dvh shrinks to the space above the browser's bottom
+     bar, which leaves the shell — and every fixed bar measured against it —
+     ending well above the bottom of the screen. vh is the large viewport, so
+     the shell always reaches the edge. */
+  height: 100vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
