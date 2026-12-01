@@ -63,10 +63,12 @@ yourself, and only if you switch that on.
   happened to return, so it never falls back to the word "Area" while loading.
 - The listing footer is only what acts: hide, send, and *Open chat* when a
   thread already exists. No inline conversation to keep in sync.
-- Settings ends with the build number, the viewport the phone reports and the
-  box the app lays itself out in (`393×852 · box 852`). They should match; when
-  they do not, the phone came back short and that line says so — the difference
-  between a short web view and a layout bug.
+- Settings ends with the build number and one diagnostic line:
+  `393×852 · box 852 · s852 v852 t0 b0` — the viewport the page reports, the box
+  the app lays itself out in, the height the screen claims, the visual viewport,
+  and the two safe-area insets. They should agree; when `box` or `v` is smaller
+  than `s`, the phone handed back a short web view and it says so — the
+  difference between a short web view and a layout bug.
 - **No `apple-mobile-web-app-status-bar-style`.** Asking for
   `black-translucent` is what put a band of empty screen under the app: WebKit
   shifts the whole view up by the height of the status bar (59px on a Dynamic
@@ -231,9 +233,10 @@ flagged far more often.
 
 Open the deployed URL in Safari → Share → **Add to Home Screen**. It launches
 standalone with a dark status bar, and the service worker caches the shell (never
-the API responses, which are session-bound). If you already installed it before
-the status-bar fix, force-quit it once (swipe it away in the app switcher) so the
-new head is read.
+the API responses, which are session-bound). iOS captures the status-bar style
+when the icon is added, so if the app was installed before the status-bar change,
+remove the icon from the Home Screen and add it again — force-quitting alone
+reuses the style you installed with.
 
 ## Sending messages
 

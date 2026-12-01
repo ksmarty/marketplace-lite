@@ -7,10 +7,20 @@ import type { LibraryKind } from "./LibrarySheet";
    should match; when they do not, the phone came back short and this line says
    so. It is the difference between a short web view and a layout bug. */
 function readView() {
-  const box = getComputedStyle(document.documentElement)
-    .getPropertyValue("--app-height")
-    .trim();
-  return `${window.innerWidth}×${window.innerHeight} · box ${parseInt(box, 10) || window.innerHeight}`;
+  // Every number that decides how tall the app is, on one line: the viewport
+  // it reports, the box it lays itself out in, the screen behind it, and the
+  // two safe-area insets. A band of empty screen is always one of these being
+  // smaller than `s`, and reading them off the phone is faster than guessing.
+  const style = getComputedStyle(document.documentElement);
+  const num = (name: string, fallback = 0) =>
+    parseInt(style.getPropertyValue(name).trim(), 10) || fallback;
+  const box = num("--app-height", window.innerHeight);
+  const visual = Math.round(window.visualViewport?.height ?? 0);
+  return (
+    `${window.innerWidth}×${window.innerHeight} · box ${box}` +
+    ` · s${Math.round(window.screen.height) || box} v${visual}` +
+    ` t${num("--safe-top")} b${num("--safe-bottom")}`
+  );
 }
 
 export default function SettingsSheet({
